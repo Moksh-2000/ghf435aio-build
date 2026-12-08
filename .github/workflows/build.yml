@@ -1,0 +1,75 @@
+name: Build JHEMCU-GHF435AIO ArduCopter
+
+on:
+  workflow_dispatch:
+    inputs:
+      ardupilot_ref:
+        description: "ArduPilot commit the patches apply to"
+        default: "802db19"
+      chibios_ref:
+        description: "ArduPilot/ChibiOS commit the patches apply to"
+        default: "9aebaf4"
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3 python3-pip ccache build-essential
+          python3 -m pip install --user empy==3.3.4 pexpect future pyserial intelhex
+
+      - name: Install GCC 10.3 (xPack arm-none-eabi)
+        run: |
+          curl -fsSL -o gcc.tgz https://github.com/xpack-dev-tools/arm-none-eabi-gcc-xpack/releases/download/v10.3.1-2.3/xpack-arm-none-eabi-gcc-10.3.1-2.3-linux-x64.tar.gz
+          mkdir -p $HOME/gcc && tar -xzf gcc.tgz -C $HOME/gcc --strip-components=1
+          echo "$HOME/gcc/bin" >> $GITHUB_PATH
+
+      - name: Clone ArduPilot at the patch base
+        run: |
+          git clone https://github.com/ArduPilot/ardupilot.git ap
+          cd ap
+          git checkout ${{ inputs.ardupilot_ref }}
+          git submodule update --init --recursive
+
+      - name: Apply ChibiOS patches
+        run: |
+          cd ap/modules/ChibiOS
+          git config user.email ci@example.com
+          git config user.name ci
+          git fetch origin ${{ inputs.chibios_ref }} || git fetch origin
+          git checkout ${{ inputs.chibios_ref }}
+          git am --keep-cr $GITHUB_WORKSPACE/ghf435aio-cloud-build/patches/chibios/*.patch
+
+      - name: Apply ArduPilot patches
+        run: |
+          cd ap
+          git config user.email ci@example.com
+          git config user.name ci
+          git am $GITHUB_WORKSPACE/ghf435aio-cloud-build/patches/ardupilot/*.patch
+
+      - name: Build ArduCopter
+        run: |
+          cd ap
+          arm-none-eabi-gcc --version | head -1
+          ./waf configure --board JHEMCU-GHF435AIO
+          ./waf copter
+
+      - name: Collect outputs
+        run: |
+          mkdir out
+          cp ap/build/JHEMCU-GHF435AIO/bin/arducopter.apj out/
+          cp ap/build/JHEMCU-GHF435AIO/bin/arducopter_with_bl.hex out/
+          cp ap/build/JHEMCU-GHF435AIO/bin/arducopter_with_bl.bin out/ || true
+          cp ap/build/JHEMCU-GHF435AIO/bin/arducopter.bin out/ || true
+          cp ap/build/JHEMCU-GHF435AIO/hwdef.h out/ || true
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghf435aio-arducopter
+          path: out/
