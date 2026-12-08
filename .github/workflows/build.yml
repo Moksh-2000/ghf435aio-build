@@ -9,6 +9,12 @@ on:
       chibios_ref:
         description: "ArduPilot/ChibiOS commit the patches apply to"
         default: "9aebaf4"
+      extra_hwdef:
+        description: "Extra hwdef.dat lines for this build, separated by semicolons"
+        default: "define DISABLE_WATCHDOG 1"
+      extra_params:
+        description: "Extra default parameters, separated by semicolons (e.g. BRD_OPTIONS 0)"
+        default: ""
 
 jobs:
   build:
@@ -52,6 +58,23 @@ jobs:
           git config user.name ci
           git am $GITHUB_WORKSPACE/ghf435aio-cloud-build/patches/ardupilot/*.patch
 
+      - name: Apply experiment options
+        env:
+          EXTRA_HWDEF: ${{ inputs.extra_hwdef }}
+          EXTRA_PARAMS: ${{ inputs.extra_params }}
+        run: |
+          H=ap/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO
+          if [ -n "$EXTRA_HWDEF" ]; then
+            printf '\n# experiment options\n' >> $H/hwdef.dat
+            printf '%s\n' "$EXTRA_HWDEF" | tr ';' '\n' >> $H/hwdef.dat
+          fi
+          if [ -n "$EXTRA_PARAMS" ]; then
+            printf '\n' >> $H/defaults.parm
+            printf '%s\n' "$EXTRA_PARAMS" | tr ';' '\n' >> $H/defaults.parm
+          fi
+          echo "---- hwdef.dat tail"; tail -5 $H/hwdef.dat
+          echo "---- defaults.parm"; cat $H/defaults.parm
+
       - name: Build ArduCopter
         run: |
           cd ap
@@ -67,6 +90,7 @@ jobs:
           cp ap/build/JHEMCU-GHF435AIO/bin/arducopter_with_bl.bin out/ || true
           cp ap/build/JHEMCU-GHF435AIO/bin/arducopter.bin out/ || true
           cp ap/build/JHEMCU-GHF435AIO/hwdef.h out/ || true
+          printf 'extra_hwdef: %s\nextra_params: %s\n' "${{ inputs.extra_hwdef }}" "${{ inputs.extra_params }}" > out/build_options.txt
           ls -l out
 
       - uses: actions/upload-artifact@v4
