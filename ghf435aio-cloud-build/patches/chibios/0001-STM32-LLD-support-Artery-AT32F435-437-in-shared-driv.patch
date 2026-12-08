@@ -1,0 +1,767 @@
+From 9a1b4771550ced27b474beeca6197e25be811bb9 Mon Sep 17 00:00:00 2001
+From: AT32 port <nightsbird.mobile@gmail.com>
+Date: Wed, 14 Oct 2026 16:49:00 -0500
+Subject: [PATCH 01/13] STM32 LLD: support Artery AT32F435/437 in shared
+ drivers
+
+Changes needed by the AT32F4xx platform. All are no-ops on STM32: F4, G4,
+L4 and L4+ test builds are byte-identical before and after this commit.
+
+- DMAv1: DMA2 channels use DMAMUX2_CHANNEL() (a separate mux block on
+  AT32, same channels as before on STM32); write MUXSEL on AT32.
+- USARTv1 UART, SPIv1, ADCv2: program DMAMUX request lines and skip the
+  fixed stream checks on DMAMUX devices.
+- TIMv1/SYSTICKv1: AT32 TIM2/TIM5 count on 32 bits only with
+  CTRL1.PMEN. STM32_TIM_CR1_32BIT() keeps it set in ST, GPT, ICU, EICU
+  and PWM, and ST sets it before ARR is written.
+- ADCv2: AT32 clock divider encoding and 80MHz limit, RDY wait, DDS for
+  multi-sequence buffers, ADABRT stop, completed-buffer overrun handling
+  (from rusEFI).
+- GPIOv2: map PAL speeds onto AT32 drive strength encodings.
+
+Based on rusEFI's AT32 work (rusefi/ChibiOS d8e73edb6, 48ec43913).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.c    | 43 ++++++++++++++++++-
+ os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.h    | 24 ++++++++++-
+ os/hal/ports/STM32/LLD/DMAv1/stm32_dma.c      | 29 +++++++++----
+ os/hal/ports/STM32/LLD/DMAv1/stm32_dma.h      |  5 +++
+ os/hal/ports/STM32/LLD/GPIOv2/hal_pal_lld.h   | 12 ++++++
+ os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.c    | 24 +++++++++++
+ os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.h    |  4 ++
+ os/hal/ports/STM32/LLD/SYSTICKv1/hal_st_lld.c |  6 ++-
+ os/hal/ports/STM32/LLD/TIMv1/hal_eicu_lld.c   |  8 ++--
+ os/hal/ports/STM32/LLD/TIMv1/hal_gpt_lld.c    | 14 +++---
+ os/hal/ports/STM32/LLD/TIMv1/hal_icu_lld.c    |  9 ++--
+ os/hal/ports/STM32/LLD/TIMv1/hal_pwm_lld.c    | 15 +++++--
+ os/hal/ports/STM32/LLD/TIMv1/stm32_tim.h      | 16 +++++++
+ os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.c | 32 ++++++++++++++
+ os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.h |  8 +++-
+ 15 files changed, 219 insertions(+), 30 deletions(-)
+
+diff --git a/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.c b/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.c
+index 78a2168..1d988a1 100644
+--- a/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.c
++++ b/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.c
+@@ -115,7 +115,19 @@ static void adc_lld_serve_interrupt(ADCDriver *adcp, uint32_t sr) {
+     if ((sr & ADC_SR_OVR) && (adcp->state == ADC_ACTIVE)) {
+       /* ADC overflow condition, this could happen only if the DMA is unable
+          to read data fast enough.*/
+-      emask |= ADC_ERR_OVERFLOW;
++#if defined(AT32F435xx) || defined(AT32F437xx)
++      if (!adcp->grpp->circular &&
++          dmaStreamGetTransactionSize(adcp->dmastp) == 0U) {
++        /* The linear buffer is already complete. The shared ADC IRQ can run
++           before the DMA completion IRQ after a critical section. Extra
++           conversions must not discard the completed batch or its callback. */
++        adcp->adc->CR1 &= ~ADC_CR1_OVRIE;
++      }
++      else
++#endif
++      {
++        emask |= ADC_ERR_OVERFLOW;
++      }
+     }
+     if (sr & ADC_SR_AWD) {
+       /* Analog watchdog 1 error.*/
+@@ -257,6 +269,9 @@ void adc_lld_start(ADCDriver *adcp) {
+       rccResetADC1();
+ #endif
+       rccEnableADC1(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(adcp->dmastp, STM32_DMAMUX1_ADC1);
++#endif
+     }
+ #endif /* STM32_ADC_USE_ADC1 */
+ 
+@@ -272,6 +287,9 @@ void adc_lld_start(ADCDriver *adcp) {
+       rccResetADC2();
+ #endif
+       rccEnableADC2(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(adcp->dmastp, STM32_DMAMUX1_ADC2);
++#endif
+     }
+ #endif /* STM32_ADC_USE_ADC2 */
+ 
+@@ -287,6 +305,9 @@ void adc_lld_start(ADCDriver *adcp) {
+       rccResetADC3();
+ #endif
+       rccEnableADC3(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(adcp->dmastp, STM32_DMAMUX1_ADC3);
++#endif
+     }
+ #endif /* STM32_ADC_USE_ADC3 */
+ 
+@@ -300,6 +321,10 @@ void adc_lld_start(ADCDriver *adcp) {
+     adcp->adc->CR1 = 0;
+     adcp->adc->CR2 = 0;
+     adcp->adc->CR2 = ADC_CR2_ADON;
++#if defined(AT32F435xx) || defined(AT32F437xx)
++    while ((adcp->adc->SR & (1U << 6)) == 0U) { /* RDY */
++    }
++#endif
+   }
+ }
+ 
+@@ -364,6 +389,13 @@ void adc_lld_start_conversion(ADCDriver *adcp) {
+   else {
+     cr2 = 0U;
+   }
++#if defined(AT32F435xx) || defined(AT32F437xx)
++  /* AT32 stops DMA requests at the end of a sequence without DDS.
++     A linear oversampling buffer still needs requests for every sequence. */
++  if (adcp->depth > 1U) {
++    cr2 |= ADC_CR2_DDS;
++  }
++#endif
+   dmaStreamSetMemory0(adcp->dmastp, adcp->samples);
+   dmaStreamSetTransactionSize(adcp->dmastp, (uint32_t)grpp->num_channels *
+                                             (uint32_t)adcp->depth);
+@@ -411,9 +443,18 @@ void adc_lld_stop_conversion(ADCDriver *adcp) {
+ 
+   dmaStreamDisable(adcp->dmastp);
+   adcp->adc->CR1 = 0U;
++#if defined(AT32F435xx) || defined(AT32F437xx)
++  /* Stop the conversion without powering down the AT32 analog part. A DMA
++     completion callback can start the next group immediately; cycling ADON
++     here races its analog startup and can leave SWSTART pending forever. */
++  adcp->adc->CR2 |= (1U << 4); /* ADABRT */
++  while ((adcp->adc->CR2 & (1U << 4)) != 0U) {
++  }
++#else
+   if ((adcp->adc->CR2 & ADC_CR2_CONT) != 0U) {
+     adcp->adc->CR2 = 0U;
+   }
++#endif
+   adcp->adc->CR2 = ADC_CR2_ADON;
+ }
+ 
+diff --git a/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.h b/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.h
+index 4c1a341..b267de4 100644
+--- a/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.h
++++ b/os/hal/ports/STM32/LLD/ADCv2/hal_adc_lld.h
+@@ -52,7 +52,10 @@
+ /**
+  * @brief   Maximum ADC clock frequency.
+  */
+-#if defined(STM32F4XX) || defined(__DOXYGEN__)
++#if defined(AT32F435xx) || defined(AT32F437xx)
++/* AT32F435/437 ADC is rated up to 80MHz (5.33MSPS at 12 bits).*/
++#define STM32_ADCCLK_MAX        80000000
++#elif defined(STM32F4XX) || defined(__DOXYGEN__)
+ #define STM32_ADCCLK_MAX        36000000
+ #else
+ #define STM32_ADCCLK_MAX        30000000
+@@ -77,10 +80,18 @@
+  * @name    ADC clock divider settings
+  * @{
+  */
++#if defined(AT32F435xx) || defined(AT32F437xx)
++/* AT32 divides HCLK by encoded value + 2 (not PCLK2 by 2, 4, 6, 8). */
++#define ADC_CCR_ADCPRE_DIV2     0
++#define ADC_CCR_ADCPRE_DIV4     2
++#define ADC_CCR_ADCPRE_DIV6     4
++#define ADC_CCR_ADCPRE_DIV8     6
++#else
+ #define ADC_CCR_ADCPRE_DIV2     0
+ #define ADC_CCR_ADCPRE_DIV4     1
+ #define ADC_CCR_ADCPRE_DIV6     2
+ #define ADC_CCR_ADCPRE_DIV8     3
++#endif
+ /** @} */
+ 
+ /**
+@@ -269,6 +280,8 @@
+ #error "ADC driver activated but no ADC peripheral assigned"
+ #endif
+ 
++#if !STM32_DMA_SUPPORTS_DMAMUX
++
+ #if STM32_ADC_USE_ADC1 &&                                                   \
+     !STM32_DMA_IS_VALID_ID(STM32_ADC_ADC1_DMA_STREAM, STM32_ADC1_DMA_MSK)
+ #error "invalid DMA stream associated to ADC1"
+@@ -284,8 +297,15 @@
+ #error "invalid DMA stream associated to ADC3"
+ #endif
+ 
++#endif /* !STM32_DMA_SUPPORTS_DMAMUX */
++
+ /* ADC clock related settings and checks.*/
+-#if STM32_ADC_ADCPRE == ADC_CCR_ADCPRE_DIV2
++#if defined(AT32F435xx) || defined(AT32F437xx)
++#if STM32_ADC_ADCPRE < 0 || STM32_ADC_ADCPRE > 15
++#error "invalid AT32 ADC divider encoding"
++#endif
++#define STM32_ADCCLK                        (STM32_HCLK / (STM32_ADC_ADCPRE + 2))
++#elif STM32_ADC_ADCPRE == ADC_CCR_ADCPRE_DIV2
+ #define STM32_ADCCLK                        (STM32_PCLK2 / 2)
+ #elif STM32_ADC_ADCPRE == ADC_CCR_ADCPRE_DIV4
+ #define STM32_ADCCLK                        (STM32_PCLK2 / 4)
+diff --git a/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.c b/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.c
+index d6dffaf..6be89d6 100644
+--- a/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.c
++++ b/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.c
+@@ -84,6 +84,11 @@
+ #elif STM32_DMA_SUPPORTS_DMAMUX == TRUE
+ 
+ #define DMAMUX1_CHANNEL(id)         (DMAMUX1_BASE + ((id) * 4U))
++#ifdef DMAMUX2_BASE
++#define DMAMUX2_CHANNEL(id)         (DMAMUX2_BASE + ((id) * 4U))
++#else
++#define DMAMUX2_CHANNEL(id)         DMAMUX1_CHANNEL((id) + STM32_DMA1_NUM_CHANNELS)
++#endif
+ 
+ #if !defined(STM32G4XX)
+ #define DMA1_CH1_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(0))
+@@ -94,14 +99,14 @@
+ #define DMA1_CH6_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(5))
+ #define DMA1_CH7_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(6))
+ #define DMA1_CH8_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(7))
+-#define DMA2_CH1_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(0 + STM32_DMA1_NUM_CHANNELS))
+-#define DMA2_CH2_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(1 + STM32_DMA1_NUM_CHANNELS))
+-#define DMA2_CH3_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(2 + STM32_DMA1_NUM_CHANNELS))
+-#define DMA2_CH4_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(3 + STM32_DMA1_NUM_CHANNELS))
+-#define DMA2_CH5_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(4 + STM32_DMA1_NUM_CHANNELS))
+-#define DMA2_CH6_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(5 + STM32_DMA1_NUM_CHANNELS))
+-#define DMA2_CH7_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(6 + STM32_DMA1_NUM_CHANNELS))
+-#define DMA2_CH8_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(7 + STM32_DMA1_NUM_CHANNELS))
++#define DMA2_CH1_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(0))
++#define DMA2_CH2_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(1))
++#define DMA2_CH3_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(2))
++#define DMA2_CH4_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(3))
++#define DMA2_CH5_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(4))
++#define DMA2_CH6_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(5))
++#define DMA2_CH7_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(6))
++#define DMA2_CH8_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX2_CHANNEL(7))
+ #else
+ #define DMA1_CH1_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(0))
+ #define DMA1_CH2_VARIANT            ((DMAMUX_Channel_TypeDef *)DMAMUX1_CHANNEL(1))
+@@ -656,10 +661,18 @@ const stm32_dma_stream_t *dmaStreamAllocI(uint32_t id,
+       /* Enabling DMA clocks required by the current streams set.*/
+       if ((STM32_DMA1_STREAMS_MASK & mask) != 0U) {
+         rccEnableDMA1(true);
++#if STM32_DMA_HAS_DMAMUXSEL == TRUE
++        /* The mux selection register is writable only with the DMA clock on. */
++        DMA1->MUXSEL = 1U;
++#endif
+       }
+ #if STM32_DMA2_NUM_CHANNELS > 0
+       if ((STM32_DMA2_STREAMS_MASK & mask) != 0U) {
+         rccEnableDMA2(true);
++#if STM32_DMA_HAS_DMAMUXSEL == TRUE
++        /* The mux selection register is writable only with the DMA clock on. */
++        DMA2->MUXSEL = 1U;
++#endif
+       }
+ #endif
+ 
+diff --git a/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.h b/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.h
+index ec8a3ef..1901a91 100644
+--- a/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.h
++++ b/os/hal/ports/STM32/LLD/DMAv1/stm32_dma.h
+@@ -281,6 +281,11 @@
+ #error "STM32_DMA_SUPPORTS_DMAMUX not defined in registry"
+ #endif
+ 
++#if !defined(STM32_DMA_HAS_DMAMUXSEL)
++//#error "STM32_DMA_HAS_DMAMUXSEL not defined in registry"
++#define STM32_DMA_HAS_DMAMUXSEL FALSE
++#endif
++
+ #if !defined(STM32_DMA_SUPPORTS_CSELR)
+ #error "STM32_DMA_SUPPORTS_CSELR not defined in registry"
+ #endif
+diff --git a/os/hal/ports/STM32/LLD/GPIOv2/hal_pal_lld.h b/os/hal/ports/STM32/LLD/GPIOv2/hal_pal_lld.h
+index 6df0be5..06e5fc3 100644
+--- a/os/hal/ports/STM32/LLD/GPIOv2/hal_pal_lld.h
++++ b/os/hal/ports/STM32/LLD/GPIOv2/hal_pal_lld.h
+@@ -61,6 +61,17 @@
+ #define PAL_STM32_OTYPE_OPENDRAIN       (1U << 2U)
+ 
+ #define PAL_STM32_OSPEED_MASK           (3U << 3U)
++#if defined(AT32F4XX)
++/* AT32 GPIOx_ODRVR is a drive strength select, not a slew rate: 01 is the
++   stronger driver, 10 the moderate one, 00/11 are not defined by Artery.
++   STM32 speed names are mapped onto the two valid encodings.*/
++#define PAL_STM32_OSPEED_LOWEST         (2U << 3U)
++#define PAL_STM32_OSPEED_MID1           (2U << 3U)
++#define PAL_STM32_OSPEED_MID2           (1U << 3U)
++#define PAL_STM32_OSPEED_HIGHEST        (1U << 3U)
++#define PAL_AT32_DRIVE_MODERATE         (2U << 3U)
++#define PAL_AT32_DRIVE_STRONG           (1U << 3U)
++#else
+ #define PAL_STM32_OSPEED_LOWEST         (0U << 3U)
+ #if defined(STM32F0XX) || defined(STM32F30X) || defined(STM32F37X)
+ #define PAL_STM32_OSPEED_MID            (1U << 3U)
+@@ -69,6 +80,7 @@
+ #define PAL_STM32_OSPEED_MID2           (2U << 3U)
+ #endif
+ #define PAL_STM32_OSPEED_HIGHEST        (3U << 3U)
++#endif /* !AT32F4XX */
+ 
+ #define PAL_STM32_PUPDR_MASK            (3U << 5U)
+ #define PAL_STM32_PUPDR_FLOATING        (0U << 5U)
+diff --git a/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.c b/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.c
+index 938fa00..81a73f5 100644
+--- a/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.c
++++ b/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.c
+@@ -354,6 +354,10 @@ void spi_lld_start(SPIDriver *spip) {
+       osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+       rccResetSPI1();
+       rccEnableSPI1(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(spip->dmarx, STM32_DMAMUX1_SPI1_RX);
++      dmaSetRequestSource(spip->dmatx, STM32_DMAMUX1_SPI1_TX);
++#endif
+     }
+ #endif
+ #if STM32_SPI_USE_SPI2
+@@ -370,6 +374,10 @@ void spi_lld_start(SPIDriver *spip) {
+       osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+       rccResetSPI2();
+       rccEnableSPI2(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(spip->dmarx, STM32_DMAMUX1_SPI2_RX);
++      dmaSetRequestSource(spip->dmatx, STM32_DMAMUX1_SPI2_TX);
++#endif
+     }
+ #endif
+ #if STM32_SPI_USE_SPI3
+@@ -386,6 +394,10 @@ void spi_lld_start(SPIDriver *spip) {
+       osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+       rccResetSPI3();
+       rccEnableSPI3(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(spip->dmarx, STM32_DMAMUX1_SPI3_RX);
++      dmaSetRequestSource(spip->dmatx, STM32_DMAMUX1_SPI3_TX);
++#endif
+     }
+ #endif
+ #if STM32_SPI_USE_SPI4
+@@ -402,6 +414,10 @@ void spi_lld_start(SPIDriver *spip) {
+       osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+       rccResetSPI4();
+       rccEnableSPI4(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(spip->dmarx, STM32_DMAMUX1_SPI4_RX);
++      dmaSetRequestSource(spip->dmatx, STM32_DMAMUX1_SPI4_TX);
++#endif
+     }
+ #endif
+ #if STM32_SPI_USE_SPI5
+@@ -418,6 +434,10 @@ void spi_lld_start(SPIDriver *spip) {
+       osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+       rccResetSPI5();
+       rccEnableSPI5(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(spip->dmarx, STM32_DMAMUX1_SPI5_RX);
++      dmaSetRequestSource(spip->dmatx, STM32_DMAMUX1_SPI5_TX);
++#endif
+     }
+ #endif
+ #if STM32_SPI_USE_SPI6
+@@ -434,6 +454,10 @@ void spi_lld_start(SPIDriver *spip) {
+       osalDbgAssert(spip->dmatx != NULL, "unable to allocate stream");
+       rccResetSPI6();
+       rccEnableSPI6(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(spip->dmarx, STM32_DMAMUX1_SPI6_RX);
++      dmaSetRequestSource(spip->dmatx, STM32_DMAMUX1_SPI6_TX);
++#endif
+     }
+ #endif
+ 
+diff --git a/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.h b/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.h
+index e351d34..80f6857 100644
+--- a/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.h
++++ b/os/hal/ports/STM32/LLD/SPIv1/hal_spi_lld.h
+@@ -335,6 +335,8 @@
+ #error "SPI6 DMA streams not defined"
+ #endif
+ 
++#if !STM32_DMA_SUPPORTS_DMAMUX
++
+ /* Check on the validity of the assigned DMA channels.*/
+ #if STM32_SPI_USE_SPI1 &&                                                   \
+     !STM32_DMA_IS_VALID_ID(STM32_SPI_SPI1_RX_DMA_STREAM, STM32_SPI1_RX_DMA_MSK)
+@@ -397,6 +399,8 @@
+ #endif
+ #endif /* STM32_ADVANCED_DMA */
+ 
++#endif /* !STM32_DMA_SUPPORTS_DMAMUX */
++
+ #if !defined(STM32_DMA_REQUIRED)
+ #define STM32_DMA_REQUIRED
+ #endif
+diff --git a/os/hal/ports/STM32/LLD/SYSTICKv1/hal_st_lld.c b/os/hal/ports/STM32/LLD/SYSTICKv1/hal_st_lld.c
+index ade89b8..8ae023c 100644
+--- a/os/hal/ports/STM32/LLD/SYSTICKv1/hal_st_lld.c
++++ b/os/hal/ports/STM32/LLD/SYSTICKv1/hal_st_lld.c
+@@ -411,6 +411,10 @@ void st_lld_init(void) {
+   ST_ENABLE_STOP();
+ 
+   /* Initializing the counter in free running mode.*/
++#if defined(AT32F435xx) || defined(AT32F437xx)
++  /* AT32: the 32 bits mode (PMEN) must be set before ARR is written.*/
++  STM32_ST_TIM->CR1    = STM32_TIM_CR1_32BIT(STM32_ST_TIM);
++#endif
+   STM32_ST_TIM->PSC    = (ST_CLOCK_SRC / OSAL_ST_FREQUENCY) - 1;
+   STM32_ST_TIM->ARR    = ST_ARR_INIT;
+   STM32_ST_TIM->CCMR1  = 0;
+@@ -427,7 +431,7 @@ void st_lld_init(void) {
+   STM32_ST_TIM->DIER   = 0;
+   STM32_ST_TIM->CR2    = 0;
+   STM32_ST_TIM->EGR    = TIM_EGR_UG;
+-  STM32_ST_TIM->CR1    = TIM_CR1_CEN;
++  STM32_ST_TIM->CR1    = STM32_TIM_CR1_32BIT(STM32_ST_TIM) | TIM_CR1_CEN;
+ 
+ #if !defined(STM32_SYSTICK_SUPPRESS_ISR)
+   /* IRQ enabled.*/
+diff --git a/os/hal/ports/STM32/LLD/TIMv1/hal_eicu_lld.c b/os/hal/ports/STM32/LLD/TIMv1/hal_eicu_lld.c
+index cb30e73..c02d42e 100644
+--- a/os/hal/ports/STM32/LLD/TIMv1/hal_eicu_lld.c
++++ b/os/hal/ports/STM32/LLD/TIMv1/hal_eicu_lld.c
+@@ -718,7 +718,7 @@ void eicu_lld_start(EICUDriver *eicup) {
+   }
+   else {
+     /* Driver re-configuration scenario, it must be stopped first.*/
+-    eicup->tim->CR1    = 0;                   /* Timer disabled.              */
++    eicup->tim->CR1    = STM32_TIM_CR1_32BIT(eicup->tim); /* Timer disabled. */
+     eicup->tim->CR2 = 0;
+     eicup->tim->DIER   = eicup->config->dier &/* DMA-related DIER settings.   */
+                         ~STM32_TIM_DIER_IRQ_MASK;
+@@ -788,7 +788,7 @@ void eicu_lld_stop(EICUDriver *eicup) {
+   if (eicup->state == EICU_READY) {
+ 
+     /* Clock deactivation.*/
+-    eicup->tim->CR1  = 0;                     /* Timer disabled.              */
++    eicup->tim->CR1  = STM32_TIM_CR1_32BIT(eicup->tim); /* Timer disabled.   */
+     eicup->tim->DIER = 0;                     /* All IRQs disabled.           */
+     eicup->tim->SR   = 0;                     /* Clear eventual pending IRQs. */
+ 
+@@ -900,7 +900,7 @@ void eicu_lld_enable(EICUDriver *eicup) {
+       (eicup->config->iccfgp[EICU_CHANNEL_4]->capture_cb != NULL))
+     eicup->tim->DIER |= STM32_TIM_DIER_CC4IE;
+ 
+-  eicup->tim->CR1 =  STM32_TIM_CR1_CEN;
++  eicup->tim->CR1 =  STM32_TIM_CR1_32BIT(eicup->tim) | STM32_TIM_CR1_CEN;
+ }
+ 
+ /**
+@@ -911,7 +911,7 @@ void eicu_lld_enable(EICUDriver *eicup) {
+  * @notapi
+  */
+ void eicu_lld_disable(EICUDriver *eicup) {
+-  eicup->tim->CR1   = 0;                      /* Initially stopped.           */
++  eicup->tim->CR1   = STM32_TIM_CR1_32BIT(eicup->tim); /* Initially stopped. */
+   eicup->tim->SR    = 0;                      /* Clear pending IRQs (if any). */
+ 
+   /* All interrupts disabled.*/
+diff --git a/os/hal/ports/STM32/LLD/TIMv1/hal_gpt_lld.c b/os/hal/ports/STM32/LLD/TIMv1/hal_gpt_lld.c
+index 27d5c25..c999c75 100644
+--- a/os/hal/ports/STM32/LLD/TIMv1/hal_gpt_lld.c
++++ b/os/hal/ports/STM32/LLD/TIMv1/hal_gpt_lld.c
+@@ -928,7 +928,7 @@ void gpt_lld_start(GPTDriver *gptp) {
+                 "invalid frequency");
+ 
+   /* Timer configuration.*/
+-  gptp->tim->CR1  = 0U;                         /* Initially stopped.       */
++  gptp->tim->CR1  = STM32_TIM_CR1_32BIT(gptp->tim); /* Initially stopped.   */
+   gptp->tim->CR2  = gptp->config->cr2;
+   gptp->tim->PSC  = psc;                        /* Prescaler value.         */
+   gptp->tim->SR   = 0U;                         /* Clear pending IRQs.      */
+@@ -946,7 +946,7 @@ void gpt_lld_start(GPTDriver *gptp) {
+ void gpt_lld_stop(GPTDriver *gptp) {
+ 
+   if (gptp->state == GPT_READY) {
+-    gptp->tim->CR1  = 0U;                       /* Timer disabled.          */
++    gptp->tim->CR1  = STM32_TIM_CR1_32BIT(gptp->tim); /* Timer disabled.   */
+     gptp->tim->DIER = 0U;                       /* All IRQs disabled.       */
+     gptp->tim->SR   = 0U;                       /* Clear pending IRQs.      */
+ 
+@@ -1146,7 +1146,8 @@ void gpt_lld_start_timer(GPTDriver *gptp, gptcnt_t interval) {
+   gptp->tim->SR  = 0U;                          /* Clear pending IRQs.      */
+   if (NULL != gptp->config->callback)
+     gptp->tim->DIER |= STM32_TIM_DIER_UIE;      /* Update Event IRQ enabled.*/
+-  gptp->tim->CR1 = STM32_TIM_CR1_ARPE | STM32_TIM_CR1_URS | STM32_TIM_CR1_CEN;
++  gptp->tim->CR1 = STM32_TIM_CR1_32BIT(gptp->tim) | STM32_TIM_CR1_ARPE |
++                   STM32_TIM_CR1_URS | STM32_TIM_CR1_CEN;
+ }
+ 
+ /**
+@@ -1158,7 +1159,7 @@ void gpt_lld_start_timer(GPTDriver *gptp, gptcnt_t interval) {
+  */
+ void gpt_lld_stop_timer(GPTDriver *gptp) {
+ 
+-  gptp->tim->CR1 = 0U;                          /* Initially stopped.       */
++  gptp->tim->CR1 = STM32_TIM_CR1_32BIT(gptp->tim); /* Initially stopped.    */
+   gptp->tim->SR  = 0U;                          /* Clear pending IRQs.      */
+ 
+   /* All interrupts disabled.*/
+@@ -1181,11 +1182,12 @@ void gpt_lld_polled_delay(GPTDriver *gptp, gptcnt_t interval) {
+ 
+   osalDbgAssert(interval > (gptcnt_t)0, "invalid interval");
+ 
+-  gptp->tim->CR1 = STM32_TIM_CR1_UDIS;          /* Immediate update.        */
++  gptp->tim->CR1 = STM32_TIM_CR1_32BIT(gptp->tim) | STM32_TIM_CR1_UDIS; /* Immediate update. */
+   gptp->tim->ARR = (uint32_t)(interval - 1U);   /* Time constant.           */
+   gptp->tim->EGR = STM32_TIM_EGR_UG;            /* Update event.            */
+   gptp->tim->SR  = 0U;                          /* Clear pending IRQs.      */
+-  gptp->tim->CR1 = STM32_TIM_CR1_OPM | STM32_TIM_CR1_URS | STM32_TIM_CR1_CEN;
++  gptp->tim->CR1 = STM32_TIM_CR1_32BIT(gptp->tim) | STM32_TIM_CR1_OPM |
++                   STM32_TIM_CR1_URS | STM32_TIM_CR1_CEN;
+   while (!(gptp->tim->SR & STM32_TIM_SR_UIF))
+     ;
+   gptp->tim->SR = 0U;                           /* Clear pending IRQs.      */
+diff --git a/os/hal/ports/STM32/LLD/TIMv1/hal_icu_lld.c b/os/hal/ports/STM32/LLD/TIMv1/hal_icu_lld.c
+index e85d404..076fbf5 100644
+--- a/os/hal/ports/STM32/LLD/TIMv1/hal_icu_lld.c
++++ b/os/hal/ports/STM32/LLD/TIMv1/hal_icu_lld.c
+@@ -804,7 +804,7 @@ void icu_lld_start(ICUDriver *icup) {
+   }
+   else {
+     /* Driver re-configuration scenario, it must be stopped first.*/
+-    icup->tim->CR1    = 0;                  /* Timer disabled.              */
++    icup->tim->CR1    = STM32_TIM_CR1_32BIT(icup->tim); /* Timer disabled. */
+     icup->tim->CCR[0] = 0;                  /* Comparator 1 disabled.       */
+     icup->tim->CCR[1] = 0;                  /* Comparator 2 disabled.       */
+     icup->tim->CNT    = 0;                  /* Counter reset to zero.       */
+@@ -891,7 +891,7 @@ void icu_lld_stop(ICUDriver *icup) {
+ 
+   if (icup->state == ICU_READY) {
+     /* Clock deactivation.*/
+-    icup->tim->CR1  = 0;                    /* Timer disabled.              */
++    icup->tim->CR1  = STM32_TIM_CR1_32BIT(icup->tim); /* Timer disabled.   */
+     icup->tim->DIER = 0;                    /* All IRQs disabled.           */
+     icup->tim->SR   = 0;                    /* Clear eventual pending IRQs. */
+ 
+@@ -1027,7 +1027,8 @@ void icu_lld_start_capture(ICUDriver *icup) {
+   icup->tim->SR = 0;
+ 
+   /* Timer is started.*/
+-  icup->tim->CR1 = STM32_TIM_CR1_URS | STM32_TIM_CR1_CEN;
++  icup->tim->CR1 = STM32_TIM_CR1_32BIT(icup->tim) | STM32_TIM_CR1_URS |
++                   STM32_TIM_CR1_CEN;
+ }
+ 
+ /**
+@@ -1064,7 +1065,7 @@ bool icu_lld_wait_capture(ICUDriver *icup) {
+ void icu_lld_stop_capture(ICUDriver *icup) {
+ 
+   /* Timer stopped.*/
+-  icup->tim->CR1   = 0;
++  icup->tim->CR1   = STM32_TIM_CR1_32BIT(icup->tim);
+ 
+   /* All interrupts disabled.*/
+   icup->tim->DIER &= ~STM32_TIM_DIER_IRQ_MASK;
+diff --git a/os/hal/ports/STM32/LLD/TIMv1/hal_pwm_lld.c b/os/hal/ports/STM32/LLD/TIMv1/hal_pwm_lld.c
+index 5c68e2e..c0451a7 100644
+--- a/os/hal/ports/STM32/LLD/TIMv1/hal_pwm_lld.c
++++ b/os/hal/ports/STM32/LLD/TIMv1/hal_pwm_lld.c
+@@ -600,9 +600,13 @@ void pwm_lld_init(void) {
+  * @notapi
+  */
+ void pwm_lld_start(PWMDriver *pwmp) {
++  uint32_t cr1;
+   uint32_t psc;
+   uint32_t ccer;
+ 
++  /* AT32 TIM2/TIM5 need PMEN to count on 32 bits, zero on STM32.*/
++  cr1 = STM32_TIM_CR1_32BIT(pwmp->tim);
++
+   if (pwmp->state == PWM_STOP) {
+     /* Clock activation and timer reset.*/
+ #if STM32_PWM_USE_TIM1
+@@ -841,6 +845,9 @@ void pwm_lld_start(PWMDriver *pwmp) {
+     }
+ #endif
+ 
++#if defined(AT32F435xx) || defined(AT32F437xx)
++    pwmp->tim->CR1    = cr1;                /* AT32: 32 bits mode first.    */
++#endif
+     /* All channels configured in PWM1 mode with preload enabled and will
+        stay that way until the driver is stopped.*/
+     pwmp->tim->CCMR1 = STM32_TIM_CCMR1_OC1M(6) | STM32_TIM_CCMR1_OC1PE |
+@@ -854,7 +861,7 @@ void pwm_lld_start(PWMDriver *pwmp) {
+   }
+   else {
+     /* Driver re-configuration scenario, it must be stopped first.*/
+-    pwmp->tim->CR1    = 0;                  /* Timer disabled.              */
++    pwmp->tim->CR1    = cr1;                /* Timer disabled.              */
+     pwmp->tim->CCR[0] = 0;                  /* Comparator 1 disabled.       */
+     pwmp->tim->CCR[1] = 0;                  /* Comparator 2 disabled.       */
+     pwmp->tim->CCR[2] = 0;                  /* Comparator 3 disabled.       */
+@@ -970,8 +977,10 @@ void pwm_lld_start(PWMDriver *pwmp) {
+     pwmp->tim->BDTR  = pwmp->config->bdtr | STM32_TIM_BDTR_MOE;
+   }
+   /* Timer configured and started.*/
+-  pwmp->tim->CR1   = STM32_TIM_CR1_ARPE | STM32_TIM_CR1_URS |
+-                     STM32_TIM_CR1_CEN;
++
++  cr1 |= STM32_TIM_CR1_ARPE | STM32_TIM_CR1_URS |
++         STM32_TIM_CR1_CEN;
++  pwmp->tim->CR1 = cr1;
+ }
+ 
+ /**
+diff --git a/os/hal/ports/STM32/LLD/TIMv1/stm32_tim.h b/os/hal/ports/STM32/LLD/TIMv1/stm32_tim.h
+index d970347..0de913f 100644
+--- a/os/hal/ports/STM32/LLD/TIMv1/stm32_tim.h
++++ b/os/hal/ports/STM32/LLD/TIMv1/stm32_tim.h
+@@ -48,6 +48,22 @@
+ #define STM32_TIM_CR1_CKD_MASK              (3U << 8)
+ #define STM32_TIM_CR1_CKD(n)                ((n) << 8)
+ 
++/* Plus Mode Enable - 32 bit mode timer */
++#define AT32_TIM_CR1_PMEN                   (1U << 10)
++
++/**
++ * @brief   Extra CR1 bits a driver must keep set for a given timer.
++ * @details On AT32F435/437 TIM2 and TIM5 only count on 32 bits when the
++ *          PMEN ("plus mode") bit is set, the bit is reserved on the other
++ *          timers. On STM32 this evaluates to zero.
++ */
++#if defined(AT32F435xx) || defined(AT32F437xx)
++#define STM32_TIM_CR1_32BIT(tim)                                            \
++  ((((tim) == STM32_TIM2) || ((tim) == STM32_TIM5)) ? AT32_TIM_CR1_PMEN : 0U)
++#else
++#define STM32_TIM_CR1_32BIT(tim)            0U
++#endif
++
+ #define STM32_TIM_CR1_UIFREMAP              (1U << 11)
+ /** @} */
+ 
+diff --git a/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.c b/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.c
+index 41b0ff2..8e734aa 100644
+--- a/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.c
++++ b/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.c
+@@ -690,6 +690,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUSART1(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_USART1_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_USART1_TX);
++#endif
+       nvicEnableVector(STM32_USART1_NUMBER, STM32_UART_USART1_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(USART1_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_USART1_DMA_PRIORITY);
+@@ -712,6 +716,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUSART2(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_USART2_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_USART2_TX);
++#endif
+       nvicEnableVector(STM32_USART2_NUMBER, STM32_UART_USART2_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(USART2_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_USART2_DMA_PRIORITY);
+@@ -734,6 +742,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUSART3(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_USART3_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_USART3_TX);
++#endif
+       nvicEnableVector(STM32_USART3_NUMBER, STM32_UART_USART3_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(USART3_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_USART3_DMA_PRIORITY);
+@@ -762,6 +774,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUART4(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_UART4_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_UART4_TX);
++#endif
+       nvicEnableVector(STM32_UART4_NUMBER, STM32_UART_UART4_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(UART4_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_UART4_DMA_PRIORITY);
+@@ -790,6 +806,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUART5(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_UART5_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_UART5_TX);
++#endif
+       nvicEnableVector(STM32_UART5_NUMBER, STM32_UART_UART5_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(UART5_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_UART5_DMA_PRIORITY);
+@@ -812,6 +832,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUSART6(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_USART6_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_USART6_TX);
++#endif
+       nvicEnableVector(STM32_USART6_NUMBER, STM32_UART_USART6_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(USART6_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_USART6_DMA_PRIORITY);
+@@ -840,6 +864,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUART7(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_UART7_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_UART7_TX);
++#endif
+       nvicEnableVector(STM32_UART7_NUMBER, STM32_UART_UART7_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(UART7_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_UART7_DMA_PRIORITY);
+@@ -868,6 +896,10 @@ void uart_lld_start(UARTDriver *uartp) {
+       osalDbgAssert(uartp->dmatx != NULL, "unable to allocate stream");
+ 
+       rccEnableUART8(true);
++#if STM32_DMA_SUPPORTS_DMAMUX
++      dmaSetRequestSource(uartp->dmarx, STM32_DMAMUX1_UART8_RX);
++      dmaSetRequestSource(uartp->dmatx, STM32_DMAMUX1_UART8_TX);
++#endif
+       nvicEnableVector(STM32_UART8_NUMBER, STM32_UART_UART8_IRQ_PRIORITY);
+       uartp->dmarxmode |= STM32_DMA_CR_CHSEL(UART8_RX_DMA_CHANNEL) |
+                           STM32_DMA_CR_PL(STM32_UART_UART8_DMA_PRIORITY);
+diff --git a/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.h b/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.h
+index 50aee10..0729e73 100644
+--- a/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.h
++++ b/os/hal/ports/STM32/LLD/USARTv1/hal_uart_lld.h
+@@ -529,7 +529,9 @@
+ #error "UART10 DMA streams not defined"
+ #endif
+ 
+-/* Check on the validity of the assigned DMA channels.*/
++/* Check on the validity of the assigned DMA channels, not needed with a
++   DMAMUX where any stream can serve any request.*/
++#if !STM32_DMA_SUPPORTS_DMAMUX
+ #if STM32_UART_USE_USART1 &&                                                \
+     !STM32_DMA_IS_VALID_ID(STM32_UART_USART1_RX_DMA_STREAM,                 \
+                            STM32_USART1_RX_DMA_MSK)
+@@ -601,8 +603,11 @@
+                            STM32_USART6_TX_DMA_MSK)
+ #error "invalid DMA stream associated to USART6 TX"
+ #endif
++#endif /* !STM32_DMA_SUPPORTS_DMAMUX */
+ #endif /* STM32_ADVANCED_DMA */
+ 
++#if !STM32_DMA_SUPPORTS_DMAMUX
++
+ #if STM32_UART_USE_UART7 &&                                                 \
+     !STM32_DMA_IS_VALID_ID(STM32_UART_UART7_RX_DMA_STREAM,                  \
+                            STM32_UART7_RX_DMA_MSK)
+@@ -650,6 +655,7 @@
+                            STM32_UART10_TX_DMA_MSK)
+ #error "invalid DMA stream associated to UART10 TX"
+ #endif
++#endif /* !STM32_DMA_SUPPORTS_DMAMUX */
+ 
+ #if !defined(STM32_DMA_REQUIRED)
+ #define STM32_DMA_REQUIRED
+-- 
+2.43.0
+

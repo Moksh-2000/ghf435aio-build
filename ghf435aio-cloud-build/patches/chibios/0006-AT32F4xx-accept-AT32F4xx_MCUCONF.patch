@@ -1,0 +1,31 @@
+From 7fcd74507d56de957690a4eaee334c3103aa7968 Mon Sep 17 00:00:00 2001
+From: AT32 port <nightsbird.mobile@gmail.com>
+Date: Tue, 3 Nov 2026 21:23:01 -0600
+Subject: [PATCH 06/13] AT32F4xx: accept AT32F4xx_MCUCONF
+
+ArduPilot's generated config defines AT32F4xx_MCUCONF for AT32 boards.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ os/hal/ports/AT32/AT32F4xx/hal_lld_type1.h | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/os/hal/ports/AT32/AT32F4xx/hal_lld_type1.h b/os/hal/ports/AT32/AT32F4xx/hal_lld_type1.h
+index 0784bdf..7d98149 100644
+--- a/os/hal/ports/AT32/AT32F4xx/hal_lld_type1.h
++++ b/os/hal/ports/AT32/AT32F4xx/hal_lld_type1.h
+@@ -721,8 +721,8 @@
+ /*
+  * Configuration-related checks.
+  */
+-#if !defined(STM32F4xx_MCUCONF)
+-#error "Using a wrong mcuconf.h file, STM32F4xx_MCUCONF not defined"
++#if !defined(STM32F4xx_MCUCONF) && !defined(AT32F4xx_MCUCONF)
++#error "Using a wrong mcuconf.h file, AT32F4xx_MCUCONF not defined"
+ #endif
+ 
+ #if defined(STM32F401xx) && !defined(STM32F401_MCUCONF)
+-- 
+2.43.0
+

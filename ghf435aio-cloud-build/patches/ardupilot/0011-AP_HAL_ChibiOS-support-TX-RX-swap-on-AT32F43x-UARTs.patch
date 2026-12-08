@@ -1,0 +1,51 @@
+From c6151f8542198b6949eac13dc11edc283e52656c Mon Sep 17 00:00:00 2001
+From: c <c@x>
+Date: Sat, 5 Dec 2026 12:41:16 -0600
+Subject: [PATCH 11/14] AP_HAL_ChibiOS: support TX/RX swap on AT32F43x UARTs
+
+SERIALn_OPTIONS bit 3 sets TRPSWAP (USART_CTRL2 bit 15).
+---
+ libraries/AP_HAL_ChibiOS/UARTDriver.cpp | 17 +++++++++++++++++
+ 1 file changed, 17 insertions(+)
+
+diff --git a/libraries/AP_HAL_ChibiOS/UARTDriver.cpp b/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
+index 2de3cb55..c4d48d1d 100644
+--- a/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
++++ b/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
+@@ -92,6 +92,11 @@ static const eventmask_t EVT_TRANSMIT_DMA_COMPLETE = EVENT_MASK(1);
+ static const eventmask_t EVT_TRANSMIT_DATA_READY = EVENT_MASK(2);
+ static const eventmask_t EVT_TRANSMIT_UNBUFFERED = EVENT_MASK(3);
+ 
++#if defined(AT32F4) && !defined(AT32_USART_CTRL2_TRPSWAP)
++// AT32F435/437 reference manual: USART_CTRL2 bit 15, TX/RX pin swap
++#define AT32_USART_CTRL2_TRPSWAP (1U << 15)
++#endif
++
+ #ifndef HAL_UART_MIN_TX_SIZE
+ #define HAL_UART_MIN_TX_SIZE 512
+ #endif
+@@ -1726,9 +1731,21 @@ bool UARTDriver::set_options(uint16_t options)
+             palLineSetPushPull(atx_line, PAL_PUSHPULL_PULLUP);
+         }
+     }
++#if defined(AT32F4)
++    // AT32F43x USARTs can swap the TX and RX pins: TRPSWAP, bit 15 of
++    // CTRL2 (the STM32F4 CR2 position of that register)
++    if (options & OPTION_SWAP) {
++        cr2 |= AT32_USART_CTRL2_TRPSWAP;
++        _cr2_options |= AT32_USART_CTRL2_TRPSWAP;
++    } else {
++        cr2 &= ~AT32_USART_CTRL2_TRPSWAP;
++        _cr2_options &= ~AT32_USART_CTRL2_TRPSWAP;
++    }
++#else
+     if (options & OPTION_SWAP) {
+         ret = false;
+     }
++#endif
+ #endif // STM32xx
+ 
+     // both F4 and F7 can do half-duplex
+-- 
+2.43.0
+

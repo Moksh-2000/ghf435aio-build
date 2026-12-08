@@ -1,0 +1,44 @@
+From 4f967f6feb84167ad104f5823c3e4c6cd89c8b16 Mon Sep 17 00:00:00 2001
+From: AT32 port <nightsbird.mobile@gmail.com>
+Date: Fri, 13 Nov 2026 21:13:48 -0600
+Subject: [PATCH 09/13] RT-AT32F435-BLUEBERRY: fix crash in rcin
+
+ArduPilot's serial driver keeps the SerialConfig pointer and calls
+config->irq_cb from every interrupt. rcin passed a stack SerialConfig and
+left UART7 running, so the first byte after it returned called through
+a stale pointer and faulted. Use a static config and stop UART7 on exit.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ demos/AT32/RT-AT32F435-BLUEBERRY/main.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/demos/AT32/RT-AT32F435-BLUEBERRY/main.c b/demos/AT32/RT-AT32F435-BLUEBERRY/main.c
+index e564253..f75bcc7 100644
+--- a/demos/AT32/RT-AT32F435-BLUEBERRY/main.c
++++ b/demos/AT32/RT-AT32F435-BLUEBERRY/main.c
+@@ -434,7 +434,11 @@ static void cmd_pins(BaseSequentialStream *chp, int argc, char *argv[]) {
+ 
+ static void cmd_rcin(BaseSequentialStream *chp, int argc, char *argv[]) {
+   uint32_t baud = (argc > 0) ? (uint32_t)atol(argv[0]) : 420000U;
+-  SerialConfig sc = { .speed = baud, .cr1 = 0, .cr2 = 0, .cr3 = 0 };
++  /* Must outlive this function: the driver keeps a pointer to its config
++     and calls config->irq_cb from every interrupt (ArduPilot ChibiOS).*/
++  static SerialConfig sc;
++  memset(&sc, 0, sizeof(sc));
++  sc.speed = baud;
+   uint32_t bytes = 0, sync = 0;
+   uint8_t first[16];
+   event_listener_t el;
+@@ -471,6 +475,7 @@ static void cmd_rcin(BaseSequentialStream *chp, int argc, char *argv[]) {
+     }
+   }
+   chEvtUnregister(chnGetEventSource(&SD7), &el);
++  sdStop(&SD7);                             /* No interrupts after return.  */
+ 
+   chprintf(chp, "UART7 @%lu: %lu bytes/s, %lu CRSF sync bytes -> %s" NL,
+            (unsigned long)baud, (unsigned long)bytes, (unsigned long)sync,
+-- 
+2.43.0
+

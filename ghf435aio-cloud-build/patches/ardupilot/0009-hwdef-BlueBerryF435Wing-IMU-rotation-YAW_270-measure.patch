@@ -1,0 +1,37 @@
+From d9925c49853448d71e46a9f3ade5957c3ddfd127 Mon Sep 17 00:00:00 2001
+From: nightsbird <nightsbird.mobile@gmail.com>
+Date: Sun, 22 Nov 2026 19:20:29 -0600
+Subject: [PATCH 09/10] hwdef: BlueBerryF435Wing IMU rotation YAW_270, measured
+ on the board
+
+With PITCH_180 the accelerometer read +1g on Z flat, -1g on Y nose down
+and -1g on X right side down: X and Y swapped and Z inverted. YAW_270
+maps all three positions to the expected axes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+index 0227594..bb6642b 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+@@ -106,10 +106,10 @@ DMA_PRIORITY SPI1*
+ DMA_NOSHARE SPI1*
+ 
+ # IMU: ICM-42688-P on SPI1, CS PA4 (WHO_AM_I 0x47 read on the board)
+-# rotation from bench tilt tests on the board; it matches INAV's
+-# CW0_DEG_FLIP (a 180 degree flip about the pitch axis)
++# rotation measured on the board: accelerometer readings with the board
++# flat, nose down and right side down
+ SPIDEV icm42688 SPI1 DEVID1 IMU1_CS MODE3  2*MHZ 16*MHZ
+-IMU Invensensev3 SPI:icm42688 ROTATION_PITCH_180
++IMU Invensensev3 SPI:icm42688 ROTATION_YAW_270
+ define HAL_DEFAULT_INS_FAST_SAMPLE 1
+ 
+ # barometer on I2C2 at 0x76: product id 0x10, which is either a DPS310
+-- 
+2.43.0
+

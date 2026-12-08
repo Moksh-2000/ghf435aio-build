@@ -1,0 +1,312 @@
+From 45b6acedaf2a4f9aa83b9a06af186a3c40b2e4af Mon Sep 17 00:00:00 2001
+From: AT32 port <nightsbird.mobile@gmail.com>
+Date: Tue, 3 Nov 2026 21:22:52 -0600
+Subject: [PATCH 03/10] AP_HAL_ChibiOS: add BlueBerryF435Wing
+
+AT32F435RGT7 fixed wing flight controller, pinout from the INAV
+BLUEBERRYF435WING target.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ .../hwdef/BlueBerryF435Wing/README.md         |  87 +++++++++++
+ .../hwdef/BlueBerryF435Wing/hwdef-bl.dat      |  38 +++++
+ .../hwdef/BlueBerryF435Wing/hwdef.dat         | 147 ++++++++++++++++++
+ 3 files changed, 272 insertions(+)
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
+new file mode 100644
+index 0000000..e179d81
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
+@@ -0,0 +1,87 @@
++# BlueBerry F435 Wing Flight Controller
++
++The BlueBerry F435 Wing is a fixed wing flight controller produced by
++BlueBerry, built around the Artery AT32F435RGT7.
++
++## Features
++
++- Artery AT32F435RGT7 microcontroller, Cortex-M4F at 288MHz, 1MB flash, 384KB RAM
++- One SPI IMU (ICM-42688-P, MPU-6500 or BMI270 depending on batch)
++- Barometer on I2C (DPS310, SPL06 or BMP280)
++- AT7456E/MAX7456 analog OSD
++- Onboard blackbox flash
++- 3 UARTs plus USB, one shared with the onboard Bluetooth module
++- 9 PWM outputs plus one WS2812 LED output
++- Battery voltage and current sensing
++
++## Pinout
++
++The pin assignment matches the INAV `BLUEBERRYF435WING` target.
++
++## UART Mapping
++
++- SERIAL0 -> USB
++- SERIAL1 -> USART1 (MAVLink2)
++- SERIAL2 -> USART3 (GPS, shared with the onboard Bluetooth module)
++- SERIAL3 -> UART7 (RC input)
++
++All UARTs are DMA capable.
++
++## RC Input
++
++RC input is on UART7 (pads marked for the receiver, RX7/TX7) and supports
++all ArduPilot serial RC protocols, for example CRSF/ELRS, SBUS (with an
++external inverter if your receiver does not output non-inverted SBUS),
++FPort and SRXL2. PPM is not supported. See
++[RC Systems](https://ardupilot.org/plane/docs/common-rc-systems.html).
++
++## OSD Support
++
++Analog OSD is provided by the onboard AT7456E/MAX7456. The analog VTX
++connects to the VTX pad.
++
++## PWM Output
++
++The board has 9 PWM outputs plus output 10 on the LED pad. Outputs are
++grouped and every output within a group must use the same protocol:
++
++- 1, 2 are Group 1 (TIM3)
++- 3, 4, 5 are Group 2 (TIM2)
++- 6, 7, 8, 9 are Group 3 (TIM4)
++- 10 (LED) is Group 4 (TIM1), it can be used as a NeoPixel output
++
++All groups support DShot.
++
++## Battery Monitoring
++
++The board has an internal voltage sensor and a current sensor input. The
++defaults are:
++
++- BATT_MONITOR 4
++- BATT_VOLT_PIN 0
++- BATT_CURR_PIN 1
++- BATT_VOLT_MULT 11.0
++- BATT_AMP_PERVLT 33.3
++
++Calibrate the current scale for your sensor.
++
++## Compass
++
++The board has no built-in compass. An external compass can be attached to
++the SDA/SCL pads (I2C2).
++
++## Loading Firmware
++
++The first firmware load is done with the Artery ROM DFU bootloader: hold
++the BOOT button while plugging in USB (the board enumerates as
++`2E3C:DF11`), then load `arduplane_with_bl.hex` with the Artery ISP
++Programmer or a DFU tool that supports Artery parts.
++
++After the ArduPilot bootloader is installed, update the firmware with any
++ArduPilot ground station using the `*.apj` files.
++
++## Notes on the AT32F435
++
++ArduPilot runs on the AT32F435 through the ChibiOS AT32F4xx port. The
++flash is presented as 16KB pages (8 physical 2KB sectors each): the
++bootloader uses page 0 and parameters pages 1 and 2, as on STM32F4 boards.
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
+new file mode 100644
+index 0000000..1ac2aec
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
+@@ -0,0 +1,38 @@
++# hw definition file for processing by chibios_hwdef.py
++# Blueberry F435 Wing bootloader (Artery AT32F435RGT7)
++
++MCU AT32F4xx AT32F435xx
++
++APJ_BOARD_ID AP_HW_BlueBerryF435Wing
++
++OSCILLATOR_HZ 8000000
++
++FLASH_SIZE_KB 1024
++
++# bootloader starts at zero offset and loads firmware after the
++# bootloader page and the two 16KB storage pages
++FLASH_RESERVE_START_KB 0
++FLASH_BOOTLOADER_LOAD_KB 48
++
++# ChibiOS system timer
++STM32_ST_USE_TIMER 5
++define CH_CFG_ST_RESOLUTION 32
++
++# USB
++PA11 OTG_FS_DM OTG1
++PA12 OTG_FS_DP OTG1
++
++PA13 JTMS-SWDIO SWD
++PA14 JTCK-SWCLK SWD
++
++SERIAL_ORDER OTG1
++
++# LEDs, active high
++PC13 LED_BOOTLOADER OUTPUT LOW
++PC14 LED_ACTIVITY   OUTPUT LOW
++define HAL_LED_ON 1
++
++# hold SPI chip selects high
++PA4  IMU1_CS   CS
++PB12 OSD1_CS   CS
++PB5  FLASH1_CS CS
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+new file mode 100644
+index 0000000..2f401fb
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+@@ -0,0 +1,147 @@
++# hw definition file for processing by chibios_hwdef.py
++# for the Blueberry F435 Wing (Artery AT32F435RGT7)
++#
++# Pinout from the INAV BLUEBERRYF435WING target (maintenance-10.x).
++
++# MCU class and specific type
++MCU AT32F4xx AT32F435xx
++
++# board ID. See Tools/AP_Bootloader/board_types.txt
++APJ_BOARD_ID AP_HW_BlueBerryF435Wing
++
++# crystal frequency
++OSCILLATOR_HZ 8000000
++
++FLASH_SIZE_KB 1024
++
++# 16KB logical flash pages: bootloader in page 0, storage in pages 1-2
++FLASH_RESERVE_START_KB 48
++STORAGE_FLASH_PAGE 1
++define HAL_STORAGE_SIZE 15360
++
++# TIM2/TIM3/TIM4 drive outputs, TIM5 (32 bit) is the system timer
++STM32_ST_USE_TIMER 5
++define CH_CFG_ST_RESOLUTION 32
++
++# USB
++PA11 OTG_FS_DM OTG1
++PA12 OTG_FS_DP OTG1
++
++PA13 JTMS-SWDIO SWD
++PA14 JTCK-SWCLK SWD
++
++# SPI1 for IMU
++PA5 SPI1_SCK SPI1
++PA6 SPI1_MISO SPI1
++PA7 SPI1_MOSI SPI1
++PA4 IMU1_CS CS
++
++# SPI2 for OSD and blackbox flash
++PB13 SPI2_SCK SPI2
++PB14 SPI2_MISO SPI2
++PB15 SPI2_MOSI SPI2
++PB12 OSD1_CS CS
++PB5  FLASH1_CS CS
++
++# I2C2 for baro and external compass
++I2C_ORDER I2C2
++PH2 I2C2_SCL I2C2
++PH3 I2C2_SDA I2C2
++
++# order of UARTs (and USB)
++SERIAL_ORDER OTG1 USART1 USART3 UART7
++
++# USART1 - telemetry / MSP
++PA10 USART1_RX USART1
++PA9  USART1_TX USART1
++
++# USART3 - GPS (shared with the on-board Bluetooth module)
++PB11 USART3_RX USART3
++PB10 USART3_TX USART3
++
++# UART7 - RC input
++PB3 UART7_RX UART7
++PB4 UART7_TX UART7
++
++define DEFAULT_SERIAL1_PROTOCOL SerialProtocol_MAVLink2
++define DEFAULT_SERIAL2_PROTOCOL SerialProtocol_GPS
++define DEFAULT_SERIAL3_PROTOCOL SerialProtocol_RCIN
++
++# ADC: INAV defaults vbat_scale 1100, current_meter_scale 300 (30mV/A)
++PA0 BATT_VOLTAGE_SENS ADC1 SCALE(1)
++PA1 BATT_CURRENT_SENS ADC1 SCALE(1)
++define HAL_BATT_MONITOR_DEFAULT 4
++define HAL_BATT_VOLT_PIN 0
++define HAL_BATT_CURR_PIN 1
++define HAL_BATT_VOLT_SCALE 11.0
++define HAL_BATT_CURR_SCALE 33.3
++
++# LEDs, active high
++PC13 LED0 OUTPUT LOW GPIO(90)
++PC14 LED1 OUTPUT LOW GPIO(91)
++define AP_NOTIFY_GPIO_LED_2_ENABLED 1
++define HAL_GPIO_A_LED_PIN 90
++define HAL_GPIO_B_LED_PIN 91
++define HAL_GPIO_LED_ON  1
++
++# buzzer, active high, no timer on PC15
++PC15 BUZZER OUTPUT LOW GPIO(80)
++define HAL_BUZZER_PIN 80
++define HAL_BUZZER_ON 1
++define HAL_BUZZER_OFF 0
++
++# outputs, numbered as on the board
++PB1  TIM3_CH4 TIM3 PWM(1)  GPIO(50)
++PB0  TIM3_CH3 TIM3 PWM(2)  GPIO(51)
++PA3  TIM2_CH4 TIM2 PWM(3)  GPIO(52)
++PA2  TIM2_CH3 TIM2 PWM(4)  GPIO(53)
++PA15 TIM2_CH1 TIM2 PWM(5)  GPIO(54)
++PB9  TIM4_CH4 TIM4 PWM(6)  GPIO(55)
++PB8  TIM4_CH3 TIM4 PWM(7)  GPIO(56)
++PB7  TIM4_CH2 TIM4 PWM(8)  GPIO(57)
++PB6  TIM4_CH1 TIM4 PWM(9)  GPIO(58)
++PA8  TIM1_CH1 TIM1 PWM(10) GPIO(59)  # LED strip
++
++DMA_PRIORITY SPI1*
++DMA_NOSHARE SPI1*
++
++# IMU: the board ships with one of these on SPI1, CS PA4
++# rotations converted from INAV alignments with the mapping in
++# convert_betaflight_unified.py (CW0 -> YAW_270, CW0_FLIP -> ROLL_180_YAW_270)
++SPIDEV icm42688 SPI1 DEVID1 IMU1_CS MODE3  2*MHZ 16*MHZ
++SPIDEV mpu6500  SPI1 DEVID1 IMU1_CS MODE3  1*MHZ  4*MHZ
++SPIDEV bmi270   SPI1 DEVID1 IMU1_CS MODE3  1*MHZ 10*MHZ
++IMU Invensensev3 SPI:icm42688 ROTATION_ROLL_180_YAW_270
++IMU Invensense   SPI:mpu6500  ROTATION_YAW_270
++IMU BMI270       SPI:bmi270   ROTATION_YAW_270
++define HAL_DEFAULT_INS_FAST_SAMPLE 1
++
++# barometer on I2C2
++BARO DPS310 I2C:0:0x76
++BARO SPL06  I2C:0:0x76
++BARO BMP280 I2C:0:0x76
++define AP_BARO_BACKEND_DEFAULT_ENABLED 0
++define AP_BARO_BMP280_ENABLED 1
++define AP_BARO_DPS280_ENABLED 1
++define AP_BARO_SPL06_ENABLED 1
++
++# no built-in compass, probe the I2C bus for an external one
++define AP_COMPASS_PROBING_ENABLED 1
++define HAL_I2C_INTERNAL_MASK 0
++define HAL_COMPASS_AUTO_ROT_DEFAULT 2
++
++# OSD
++SPIDEV osd SPI2 DEVID4 OSD1_CS MODE0 10*MHZ 10*MHZ
++define OSD_ENABLED 1
++define HAL_OSD_TYPE_DEFAULT 1
++ROMFS_WILDCARD libraries/AP_OSD/fonts/font0.bin
++
++# blackbox flash
++SPIDEV dataflash SPI2 DEVID1 FLASH1_CS MODE3 32*MHZ 32*MHZ
++define HAL_LOGGING_DATAFLASH_ENABLED 1
++
++define HAL_PARACHUTE_ENABLED 0
++define HAL_RUNCAM_ENABLED 0
++
++# standard feature set for 1MB flash OSD flight controllers
++include ../include/minimize_fpv_osd.inc
+-- 
+2.43.0
+

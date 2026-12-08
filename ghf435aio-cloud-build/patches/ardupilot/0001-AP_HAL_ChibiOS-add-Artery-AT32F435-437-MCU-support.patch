@@ -1,0 +1,1343 @@
+From 2da083f71649d07f6010b70f153fefcd7ce9ddb6 Mon Sep 17 00:00:00 2001
+From: AT32 port <nightsbird.mobile@gmail.com>
+Date: Tue, 3 Nov 2026 21:22:52 -0600
+Subject: [PATCH 01/10] AP_HAL_ChibiOS: add Artery AT32F435/437 MCU support
+
+Requires the AT32F4xx port in modules/ChibiOS.
+
+- AT32F435xx.py: memory map, ADC channels and an alternate function
+  table generated from the Betaflight AT32F43x pin tables. Defines both
+  STM32F4 (USART, ADC, GPIO and TIM code paths apply) and AT32F4.
+- at32f4_mcuconf.h: 288MHz clock tree, APB1/APB2 at 144MHz.
+- at32_flash.inc: AT32 flash driver. The 2KB sectors are presented as
+  16KB logical pages so the bootloader and storage layout match STM32F4.
+- dma_resolver: AT32 has two DMAMUX controllers of 7 channels, allocate
+  streams 1..7 and keep all candidate streams per peripheral.
+- I2CDevice: AT32 I2C is TIMINGR based, add timings for PCLK1 = 144MHz.
+- UARTDriver: F4 style USART with channel based DMA, handle RX idle like
+  the G4.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ libraries/AP_HAL_ChibiOS/I2CDevice.cpp        |  31 +-
+ libraries/AP_HAL_ChibiOS/UARTDriver.cpp       |  15 +-
+ .../hwdef/common/at32_flash.inc               | 323 ++++++++++++
+ .../hwdef/common/at32f4_mcuconf.h             | 474 ++++++++++++++++++
+ libraries/AP_HAL_ChibiOS/hwdef/common/flash.c |   7 +
+ .../AP_HAL_ChibiOS/hwdef/common/mcuconf.h     |   2 +
+ .../hwdef/scripts/AT32F435xx.py               | 320 ++++++++++++
+ .../hwdef/scripts/chibios_hwdef.py            |   4 +
+ .../hwdef/scripts/dma_resolver.py             |  10 +-
+ 9 files changed, 1182 insertions(+), 4 deletions(-)
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/common/at32_flash.inc
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/common/at32f4_mcuconf.h
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
+
+diff --git a/libraries/AP_HAL_ChibiOS/I2CDevice.cpp b/libraries/AP_HAL_ChibiOS/I2CDevice.cpp
+index f668a17..bcf98a3 100644
+--- a/libraries/AP_HAL_ChibiOS/I2CDevice.cpp
++++ b/libraries/AP_HAL_ChibiOS/I2CDevice.cpp
+@@ -91,6 +91,20 @@ I2CBus I2CDeviceManager::businfo[ARRAY_SIZE(I2CD)];
+ #define HAL_I2C_G4_400_TIMINGR 0x20501E65
+ #endif
+ 
++/*
++  AT32F435/437 I2C kernel clock is PCLK1 = 144MHz. CLKCTRL (TIMINGR)
++  layout is DIVL[31:28] SCLD[23:20] SDAD[19:16] SCLH[15:8] SCLL[7:0],
++  with DIVH[27:24] extending the prescaler: presc = (DIVH<<4 | DIVL) + 1.
++  100kHz: presc 36 (250ns), SCLL 5.0us, SCLH 4.0us
++  400kHz: presc 9 (62.5ns), SCLL 1.31us, SCLH 0.875us
++ */
++#ifndef HAL_I2C_AT32_100_TIMINGR
++#define HAL_I2C_AT32_100_TIMINGR 0x32420F13
++#endif
++#ifndef HAL_I2C_AT32_400_TIMINGR
++#define HAL_I2C_AT32_400_TIMINGR 0x80620D14
++#endif
++
+ /*
+   enable clear (toggling SCL) on I2C bus timeouts which leave SDA stuck low
+  */
+@@ -248,6 +262,14 @@ I2CDeviceManager::I2CDeviceManager(void)
+             businfo[i].i2ccfg.timingr = HAL_I2C_G4_400_TIMINGR;
+             businfo[i].busclock = 400000;
+         }
++#elif defined(AT32F4)
++        if (businfo[i].busclock <= 100000) {
++            businfo[i].i2ccfg.timingr = HAL_I2C_AT32_100_TIMINGR;
++            businfo[i].busclock = 100000;
++        } else {
++            businfo[i].i2ccfg.timingr = HAL_I2C_AT32_400_TIMINGR;
++            businfo[i].busclock = 400000;
++        }
+ #else // F1 or F4
+         businfo[i].i2ccfg.op_mode = OPMODE_I2C;
+         businfo[i].i2ccfg.clock_speed = businfo[i].busclock;
+@@ -272,7 +294,12 @@ I2CDevice::I2CDevice(uint8_t busnum, uint8_t address, uint32_t bus_clock, bool u
+     asprintf(&pname, "I2C:%u:%02x",
+              (unsigned)busnum, (unsigned)address);
+     if (bus_clock < bus.busclock) {
+-#if defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
++#if defined(AT32F4)
++        if (bus_clock <= 100000) {
++            bus.i2ccfg.timingr = HAL_I2C_AT32_100_TIMINGR;
++            bus.busclock = 100000;
++        }
++#elif defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
+         if (bus_clock <= 100000) {
+             bus.i2ccfg.timingr = HAL_I2C_F7_100_TIMINGR;
+             bus.busclock = 100000;
+@@ -319,7 +346,7 @@ bool I2CDevice::transfer(const uint8_t *send, uint32_t send_len,
+         return false;
+     }
+ 
+-#if defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
++#if defined(STM32F7) || defined(STM32H7) || defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS) || defined(AT32F4)
+     if (_use_smbus) {
+         bus.i2ccfg.cr1 |= I2C_CR1_SMBHEN;
+     } else {
+diff --git a/libraries/AP_HAL_ChibiOS/UARTDriver.cpp b/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
+index 8bdbcea..2de3cb5 100644
+--- a/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
++++ b/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
+@@ -607,6 +607,19 @@ void UARTDriver::rx_irq_cb(void* self)
+     //disable dma, triggering DMA transfer complete interrupt
+     dmaStreamDisable(uart_drv->rxdma);
+     uart_drv->rxdma->channel->CCR &= ~STM32_DMA_CR_EN;
++#elif defined(AT32F4)
++    /*
++      AT32F43x: STM32F4 style USART (IDLE is cleared by reading SR then
++      DR) with a channel based DMA like the G4. Stopping the channel
++      does not raise a transfer complete interrupt, the stopped channel
++      is drained and restarted from the RX timer tick, as on the G4.
++     */
++    volatile uint16_t sr = ((SerialDriver*)(uart_drv->sdef.serial))->usart->SR;
++    if (sr & USART_SR_IDLE) {
++        volatile uint16_t dr = ((SerialDriver*)(uart_drv->sdef.serial))->usart->DR;
++        (void)dr;
++        dmaStreamDisable(uart_drv->rxdma);
++    }
+ #else
+     volatile uint16_t sr = ((SerialDriver*)(uart_drv->sdef.serial))->usart->SR;
+     if(sr & USART_SR_IDLE) {
+@@ -1176,7 +1189,7 @@ void UARTDriver::_rx_timer_tick(void)
+         //Check if DMA is enabled
+         //if not, it might be because the DMA interrupt was silenced
+         //let's handle that here so that we can continue receiving
+-#if defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS)
++#if defined(STM32F3) || defined(STM32G4) || defined(STM32L4) || defined(STM32L4PLUS) || defined(AT32F4)
+         bool enabled = (rxdma->channel->CCR & STM32_DMA_CR_EN);
+ #else
+         bool enabled = (rxdma->stream->CR & STM32_DMA_CR_EN);
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/at32_flash.inc b/libraries/AP_HAL_ChibiOS/hwdef/common/at32_flash.inc
+new file mode 100644
+index 0000000..c5b1ac2
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/common/at32_flash.inc
+@@ -0,0 +1,323 @@
++/*
++ * This file is free software: you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This file is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program.  If not, see <http://www.gnu.org/licenses/>.
++ */
++
++/*
++  Flash driver for Artery AT32F435/437, included from flash.c.
++
++  The AT32F43x flash erases in small sectors (2KB on parts up to 1MB,
++  4KB on 4MB parts) with one controller per bank. ArduPilot needs
++  pages large enough for the bootloader reservation and for
++  AP_FlashStorage, so the flash is presented as 16KB logical pages and
++  a page erase erases each of its sectors in turn. The bootloader then
++  occupies page 0 and storage pages 1 and 2, the same layout as the
++  16KB first sectors of STM32F4 parts.
++
++  Register sequences follow Artery's AT32F435_437 firmware library
++  (flash_sector_erase(), flash_halfword_program()).
++ */
++
++#define AT32_FLASH_PAGE_KB          16U
++#define STM32_FLASH_NPAGES          (BOARD_FLASH_SIZE / AT32_FLASH_PAGE_KB)
++
++#if BOARD_FLASH_SIZE > 1024
++// AT32F43xxM: 4KB sectors, bank 2 starts at 2MB
++#define AT32_FLASH_SECTOR_SIZE      KB(4)
++#define AT32_FLASH_BANK2_ADDR       (STM32_FLASH_BASE + KB(2048))
++#elif BOARD_FLASH_SIZE == 1024
++// AT32F43xxG: 2KB sectors, bank 2 starts at 512KB
++#define AT32_FLASH_SECTOR_SIZE      KB(2)
++#define AT32_FLASH_BANK2_ADDR       (STM32_FLASH_BASE + KB(512))
++#else
++// smaller parts are single bank
++#define AT32_FLASH_SECTOR_SIZE      KB(2)
++#define AT32_FLASH_BANK2_ADDR       0xFFFFFFFFU
++#endif
++
++#if (BOARD_FLASH_SIZE % 16) != 0
++#error "AT32 flash size must be a multiple of 16KB"
++#endif
++
++#define AT32_FLASH_KEY1             0x45670123U
++#define AT32_FLASH_KEY2             0xCDEF89ABU
++#define AT32_FLASH_STS_ERRORS       (FLASH_STS_PRGMERR | FLASH_STS_EPPERR)
++
++#if defined(__GNUC__) && __GNUC__ >= 6
++#ifdef STORAGE_FLASH_PAGE
++static_assert(STORAGE_FLASH_PAGE < STM32_FLASH_NPAGES,
++              "STORAGE_FLASH_PAGE out of range");
++#endif
++#endif
++
++static bool flash_keep_unlocked;
++#ifndef HAL_BOOTLOADER_BUILD
++static uint32_t last_erase_ms;
++#endif
++
++static inline uint32_t getreg32(unsigned int addr)
++{
++    uint32_t v = *(volatile uint32_t *)(addr);
++    return v;
++}
++
++static inline FLASH_TypeDef *at32_flash_bank(uint32_t addr)
++{
++    return (addr >= AT32_FLASH_BANK2_ADDR) ? FLASH2 : FLASH1;
++}
++
++static inline bool at32_flash_has_bank2(void)
++{
++    return AT32_FLASH_BANK2_ADDR < STM32_FLASH_BASE + STM32_FLASH_SIZE;
++}
++
++static void at32_flash_wait_idle(FLASH_TypeDef *bank)
++{
++    __DSB();
++    while (bank->STS & FLASH_STS_OBF) {
++        // nop
++    }
++}
++
++static void stm32_flash_wait_idle(void)
++{
++    at32_flash_wait_idle(FLASH1);
++    if (at32_flash_has_bank2()) {
++        at32_flash_wait_idle(FLASH2);
++    }
++}
++
++static void at32_flash_clear_errors(FLASH_TypeDef *bank)
++{
++    // STS flags are cleared by writing 1
++    bank->STS = AT32_FLASH_STS_ERRORS | FLASH_STS_ODF;
++}
++
++static void stm32_flash_unlock(void)
++{
++    if (flash_keep_unlocked) {
++        return;
++    }
++    stm32_flash_wait_idle();
++    if (FLASH1->CTRL & FLASH_CTRL_LOCK) {
++        FLASH1->KEYR = AT32_FLASH_KEY1;
++        FLASH1->KEYR = AT32_FLASH_KEY2;
++    }
++    if (at32_flash_has_bank2() && (FLASH2->CTRL & FLASH_CTRL_LOCK)) {
++        FLASH2->KEYR = AT32_FLASH_KEY1;
++        FLASH2->KEYR = AT32_FLASH_KEY2;
++    }
++}
++
++void stm32_flash_lock(void)
++{
++    if (flash_keep_unlocked) {
++        return;
++    }
++    stm32_flash_wait_idle();
++    FLASH1->CTRL |= FLASH_CTRL_LOCK;
++    if (at32_flash_has_bank2()) {
++        FLASH2->CTRL |= FLASH_CTRL_LOCK;
++    }
++}
++
++uint32_t stm32_flash_getpageaddr(uint32_t page)
++{
++    if (page >= STM32_FLASH_NPAGES) {
++        return 0;
++    }
++    return STM32_FLASH_BASE + page * KB(AT32_FLASH_PAGE_KB);
++}
++
++uint32_t stm32_flash_getpagesize(uint32_t page)
++{
++    (void)page;
++    return KB(AT32_FLASH_PAGE_KB);
++}
++
++uint32_t stm32_flash_getnumpages()
++{
++    return STM32_FLASH_NPAGES;
++}
++
++bool stm32_flash_ispageerased(uint32_t page)
++{
++    if (page >= STM32_FLASH_NPAGES) {
++        return false;
++    }
++    const uint32_t start = stm32_flash_getpageaddr(page);
++    for (uint32_t addr = start; addr < start + KB(AT32_FLASH_PAGE_KB); addr += 4) {
++        if (getreg32(addr) != 0xFFFFFFFFU) {
++            return false;
++        }
++    }
++    return true;
++}
++
++/*
++  erase one physical sector, returns false on a flash error
++ */
++static bool at32_flash_erase_sector(uint32_t addr)
++{
++    FLASH_TypeDef *bank = at32_flash_bank(addr);
++
++    at32_flash_wait_idle(bank);
++    at32_flash_clear_errors(bank);
++    bank->CTRL |= FLASH_CTRL_SECERS;
++    bank->ADDR = addr;
++    bank->CTRL |= FLASH_CTRL_ERSTR;
++    at32_flash_wait_idle(bank);
++    bank->CTRL &= ~FLASH_CTRL_SECERS;
++    return (bank->STS & AT32_FLASH_STS_ERRORS) == 0;
++}
++
++bool stm32_flash_erasepage(uint32_t page)
++{
++    if (page >= STM32_FLASH_NPAGES) {
++        return false;
++    }
++
++#ifndef HAL_BOOTLOADER_BUILD
++    last_erase_ms = hrt_millis32();
++#endif
++
++    stm32_flash_unlock();
++
++    const uint32_t start = stm32_flash_getpageaddr(page);
++    bool ok = true;
++    for (uint32_t addr = start; addr < start + KB(AT32_FLASH_PAGE_KB);
++         addr += AT32_FLASH_SECTOR_SIZE) {
++        // skip sectors that are already blank, saves wear and time
++        bool blank = true;
++        for (uint32_t a = addr; a < addr + AT32_FLASH_SECTOR_SIZE; a += 4) {
++            if (getreg32(a) != 0xFFFFFFFFU) {
++                blank = false;
++                break;
++            }
++        }
++        if (blank) {
++            continue;
++        }
++#if STM32_FLASH_DISABLE_ISR
++        syssts_t sts = chSysGetStatusAndLockX();
++#endif
++        if (!at32_flash_erase_sector(addr)) {
++            ok = false;
++        }
++#if STM32_FLASH_DISABLE_ISR
++        chSysRestoreStatusX(sts);
++#endif
++        if (!ok) {
++            break;
++        }
++    }
++
++    stm32_flash_lock();
++
++#ifndef HAL_BOOTLOADER_BUILD
++    last_erase_ms = hrt_millis32();
++#endif
++
++    return ok && stm32_flash_ispageerased(page);
++}
++
++/*
++  program one half-word, the flash must already be erased there
++ */
++static bool at32_flash_program16(uint32_t addr, uint16_t v)
++{
++    FLASH_TypeDef *bank = at32_flash_bank(addr);
++
++    at32_flash_wait_idle(bank);
++    at32_flash_clear_errors(bank);
++    bank->CTRL |= FLASH_CTRL_PRGM;
++    *(volatile uint16_t *)addr = v;
++    at32_flash_wait_idle(bank);
++    bank->CTRL &= ~FLASH_CTRL_PRGM;
++    return (bank->STS & AT32_FLASH_STS_ERRORS) == 0 &&
++           *(volatile uint16_t *)addr == v;
++}
++
++bool stm32_flash_write(uint32_t addr, const void *buf, uint32_t count)
++{
++    const uint8_t *b = (const uint8_t *)buf;
++
++    // half-word programming, like the STM32F4 path
++    if ((count & 1U) || (addr & 1U)) {
++        return false;
++    }
++    if (addr < STM32_FLASH_BASE || (addr + count) > STM32_FLASH_BASE + STM32_FLASH_SIZE) {
++        return false;
++    }
++
++    stm32_flash_unlock();
++    bool success = true;
++
++    while (count > 0) {
++        uint16_t v = (uint16_t)b[0] | ((uint16_t)b[1] << 8);
++        const uint16_t cur = *(volatile uint16_t *)addr;
++        if (cur != v) {
++            if (cur != 0xFFFFU) {
++                // not erased
++                success = false;
++                break;
++            }
++#if STM32_FLASH_DISABLE_ISR
++            syssts_t sts = chSysGetStatusAndLockX();
++#endif
++            const bool ok = at32_flash_program16(addr, v);
++#if STM32_FLASH_DISABLE_ISR
++            chSysRestoreStatusX(sts);
++#endif
++            if (!ok) {
++                success = false;
++                break;
++            }
++        }
++        addr += 2;
++        b += 2;
++        count -= 2;
++    }
++
++    stm32_flash_lock();
++    return success;
++}
++
++void stm32_flash_keep_unlocked(bool set)
++{
++    if (set && !flash_keep_unlocked) {
++        stm32_flash_unlock();
++        flash_keep_unlocked = true;
++    } else if (!set && flash_keep_unlocked) {
++        flash_keep_unlocked = false;
++        stm32_flash_lock();
++    }
++}
++
++void stm32_flash_protect_flash(bool bootloader, bool protect)
++{
++    // erase/program protection (EPPS) is not managed on AT32 yet
++    (void)bootloader;
++    (void)protect;
++}
++
++void stm32_flash_unprotect_flash(void)
++{
++}
++
++#ifndef HAL_BOOTLOADER_BUILD
++bool stm32_flash_recent_erase(void)
++{
++    return hrt_millis32() - last_erase_ms < 3000U;
++}
++#endif
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/at32f4_mcuconf.h b/libraries/AP_HAL_ChibiOS/hwdef/common/at32f4_mcuconf.h
+new file mode 100644
+index 0000000..498b84e
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/common/at32f4_mcuconf.h
+@@ -0,0 +1,474 @@
++/*
++    ChibiOS - Copyright (C) 2006..2016 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++/*
++ * This file is free software: you can redistribute it and/or modify it
++ * under the terms of the GNU General Public License as published by the
++ * Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This file is distributed in the hope that it will be useful, but
++ * WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program.  If not, see <http://www.gnu.org/licenses/>.
++ * 
++ * Modified for use in AP_HAL by Andrew Tridgell and Siddharth Bharat Purohit
++ */
++/*
++  this provides the default mcuconf.h for AT32F435/437 boards, based on
++  stm32f47_mcuconf.h. Override values in hwdef.dat
++ */
++#pragma once
++
++
++/*
++ * STM32F4xx drivers configuration.
++ * The following settings override the default settings present in
++ * the various device driver implementation headers.
++ * Note that the settings for each driver only have effect if the whole
++ * driver is enabled in halconf.h.
++ *
++ * IRQ priorities:
++ * 15...0       Lowest...Highest.
++ *
++ * DMA priorities:
++ * 0...3        Lowest...Highest.
++ */
++
++/*
++ * HAL driver system settings.
++ */
++#define STM32_NO_INIT                       FALSE
++
++#ifndef STM32_HSI_ENABLED
++#define STM32_HSI_ENABLED                   TRUE
++#endif
++
++#ifndef STM32_LSI_ENABLED
++#define STM32_LSI_ENABLED                   TRUE
++#endif
++
++#ifndef STM32_HSE_ENABLED
++#define STM32_HSE_ENABLED                   TRUE
++#endif
++
++#ifndef STM32_LSE_ENABLED
++#define STM32_LSE_ENABLED                   FALSE
++#endif
++
++#ifndef STM32_CLOCK48_REQUIRED
++#define STM32_CLOCK48_REQUIRED              TRUE
++#endif
++
++#ifndef STM32_SW
++#define STM32_SW                            STM32_SW_PLL
++#endif
++
++#ifndef STM32_PLLSRC
++#define STM32_PLLSRC                        STM32_PLLSRC_HSE
++#endif
++
++#if !defined(HAL_CUSTOM_CLOCK_TREE)
++/*
++  AT32F435/437 clock tree: PLL to 288MHz (Artery reference values,
++  PLLOUT = SRC / M * N / FR with VCO 500..1200MHz), AHB 288MHz,
++  APB1/APB2 144MHz (maximum), USB 48MHz from PLL / 6.
++  The core voltage (1.3V) and flash divider (/3) for 288MHz are set by
++  the ChibiOS AT32 port from HCLK.
++ */
++#if HAL_EXPECTED_SYSCLOCK != 288000000
++#error "Unsupported AT32F4 EXPECTED_CLOCK"
++#endif
++#if STM32_HSECLK == 0U
++#undef STM32_HSE_ENABLED
++#undef STM32_HSI_ENABLED
++#undef STM32_PLLSRC
++#define STM32_HSE_ENABLED                   FALSE
++#define STM32_HSI_ENABLED                   TRUE
++#define STM32_PLLSRC                        STM32_PLLSRC_HSI
++#define STM32_PLLM_VALUE                    1
++#define STM32_PLLN_VALUE                    144
++#define STM32_PLLP_VALUE                    4
++#elif STM32_HSECLK == 8000000U
++#define STM32_PLLM_VALUE                    1
++#define STM32_PLLN_VALUE                    144
++#define STM32_PLLP_VALUE                    4
++#elif STM32_HSECLK == 12000000U
++#define STM32_PLLM_VALUE                    1
++#define STM32_PLLN_VALUE                    96
++#define STM32_PLLP_VALUE                    4
++#elif STM32_HSECLK == 16000000U
++#define STM32_PLLM_VALUE                    2
++#define STM32_PLLN_VALUE                    144
++#define STM32_PLLP_VALUE                    4
++#elif STM32_HSECLK == 24000000U
++#define STM32_PLLM_VALUE                    3
++#define STM32_PLLN_VALUE                    144
++#define STM32_PLLP_VALUE                    4
++#else
++#error "Unsupported AT32F4 HSE clock"
++#endif
++#endif // HAL_CUSTOM_CLOCK_TREE
++
++// we don't use LSE, but we need the defines
++#define STM32_LSECLK   32768U
++#define STM32_LSEDRV   (3U << 3U)
++
++#define STM32_VDD 330U
++
++#define STM32_HPRE                          STM32_HPRE_DIV1
++#define STM32_PPRE1                         STM32_PPRE1_DIV2
++#define STM32_PPRE2                         STM32_PPRE2_DIV2
++#define STM32_RTCSEL                        STM32_RTCSEL_LSI
++#define STM32_RTCPRE_VALUE                  8
++#define STM32_MCO1SEL                       STM32_MCO1SEL_HSI
++#define STM32_MCO1PRE                       STM32_MCO1PRE_DIV1
++#define STM32_MCO2SEL                       STM32_MCO2SEL_SYSCLK
++#define STM32_MCO2PRE                       STM32_MCO2PRE_DIV5
++#define STM32_PVD_ENABLE                    FALSE
++#define STM32_PLS                           STM32_PLS_LEV0
++#define STM32_BKPRAM_ENABLE                 FALSE
++
++/*
++ * ADC driver system settings.
++ */
++#define STM32_ADC_ADCPRE                    ADC_CCR_ADCPRE_DIV4 // HCLK/4 = 72MHz on AT32
++#ifndef STM32_ADC_USE_ADC1
++#define STM32_ADC_USE_ADC1                  TRUE
++#endif
++#ifndef STM32_ADC_USE_ADC2
++#define STM32_ADC_USE_ADC2                  FALSE
++#endif
++#ifndef STM32_ADC_USE_ADC3
++#define STM32_ADC_USE_ADC3                  FALSE
++#endif
++#define STM32_ADC_ADC1_DMA_PRIORITY         2
++#define STM32_ADC_ADC2_DMA_PRIORITY         2
++#define STM32_ADC_ADC3_DMA_PRIORITY         2
++#define STM32_ADC_IRQ_PRIORITY              6
++#define STM32_ADC_ADC1_DMA_IRQ_PRIORITY     6
++#define STM32_ADC_ADC2_DMA_IRQ_PRIORITY     6
++#define STM32_ADC_ADC3_DMA_IRQ_PRIORITY     6
++
++/*
++ * CAN driver system settings.
++ */
++#ifndef STM32_CAN_USE_CAN1
++#define STM32_CAN_USE_CAN1                  FALSE
++#endif
++#ifndef STM32_CAN_USE_CAN2
++#define STM32_CAN_USE_CAN2                  FALSE
++#endif
++#define STM32_CAN_CAN1_IRQ_PRIORITY         11
++#define STM32_CAN_CAN2_IRQ_PRIORITY         11
++
++/*
++ * DAC driver system settings.
++ */
++#define STM32_DAC_DUAL_MODE                 FALSE
++#define STM32_DAC_USE_DAC1_CH1              FALSE
++#define STM32_DAC_USE_DAC1_CH2              FALSE
++#define STM32_DAC_DAC1_CH1_IRQ_PRIORITY     10
++#define STM32_DAC_DAC1_CH2_IRQ_PRIORITY     10
++#define STM32_DAC_DAC1_CH1_DMA_PRIORITY     2
++#define STM32_DAC_DAC1_CH2_DMA_PRIORITY     2
++
++/*
++ * EXT driver system settings.
++ */
++#define STM32_IRQ_EXTI0_PRIORITY        6
++#define STM32_IRQ_EXTI1_PRIORITY        6
++#define STM32_IRQ_EXTI2_PRIORITY        6
++#define STM32_IRQ_EXTI3_PRIORITY        6
++#define STM32_IRQ_EXTI4_PRIORITY        6
++#define STM32_IRQ_EXTI5_9_PRIORITY      6
++#define STM32_IRQ_EXTI10_15_PRIORITY    6
++#define STM32_IRQ_EXTI16_PRIORITY       6
++#define STM32_IRQ_EXTI17_PRIORITY       15
++#define STM32_IRQ_EXTI18_PRIORITY       6
++#define STM32_IRQ_EXTI19_PRIORITY       6
++#define STM32_IRQ_EXTI20_PRIORITY       6
++#define STM32_IRQ_EXTI21_PRIORITY       15
++#define STM32_IRQ_EXTI22_PRIORITY       15
++#define STM32_IRQ_EXTI23_PRIORITY       15
++
++/*
++ * GPT driver system settings.
++ */
++#ifndef STM32_GPT_USE_TIM1
++#define STM32_GPT_USE_TIM1                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM2
++#define STM32_GPT_USE_TIM2                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM3
++#define STM32_GPT_USE_TIM3                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM4
++#define STM32_GPT_USE_TIM4                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM5
++#define STM32_GPT_USE_TIM5                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM6
++#define STM32_GPT_USE_TIM6                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM7
++#define STM32_GPT_USE_TIM7                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM8
++#define STM32_GPT_USE_TIM8                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM9
++#define STM32_GPT_USE_TIM9                  FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM10
++#define STM32_GPT_USE_TIM10                 FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM11
++#define STM32_GPT_USE_TIM11                 FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM12
++#define STM32_GPT_USE_TIM12                 FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM13
++#define STM32_GPT_USE_TIM13                 FALSE
++#endif
++#ifndef STM32_GPT_USE_TIM14
++#define STM32_GPT_USE_TIM14                 FALSE
++#endif
++#define STM32_GPT_TIM1_IRQ_PRIORITY         7
++#define STM32_GPT_TIM2_IRQ_PRIORITY         7
++#define STM32_GPT_TIM3_IRQ_PRIORITY         7
++#define STM32_GPT_TIM4_IRQ_PRIORITY         7
++#define STM32_GPT_TIM5_IRQ_PRIORITY         7
++#define STM32_GPT_TIM6_IRQ_PRIORITY         7
++#define STM32_GPT_TIM7_IRQ_PRIORITY         7
++#define STM32_GPT_TIM8_IRQ_PRIORITY         7
++#define STM32_GPT_TIM9_IRQ_PRIORITY         7
++#define STM32_GPT_TIM11_IRQ_PRIORITY        7
++#define STM32_GPT_TIM12_IRQ_PRIORITY        7
++#define STM32_GPT_TIM14_IRQ_PRIORITY        7
++
++/*
++ * I2C driver system settings.
++ */
++#define STM32_I2C_BUSY_TIMEOUT              50
++#define STM32_I2C_I2C1_IRQ_PRIORITY         5
++#define STM32_I2C_I2C2_IRQ_PRIORITY         5
++#define STM32_I2C_I2C3_IRQ_PRIORITY         5
++#define STM32_I2C_I2C1_DMA_PRIORITY         3
++#define STM32_I2C_I2C2_DMA_PRIORITY         3
++#define STM32_I2C_I2C3_DMA_PRIORITY         3
++#define STM32_I2C_DMA_ERROR_HOOK(i2cp)      STM32_DMA_ERROR_HOOK(i2cp)
++
++/*
++ * I2S driver system settings.
++ */
++#define STM32_I2S_SPI2_IRQ_PRIORITY         10
++#define STM32_I2S_SPI3_IRQ_PRIORITY         10
++#define STM32_I2S_SPI2_DMA_PRIORITY         1
++#define STM32_I2S_SPI3_DMA_PRIORITY         1
++#define STM32_I2S_DMA_ERROR_HOOK(i2sp)      STM32_DMA_ERROR_HOOK(i2sp)
++
++/*
++ * ICU driver system settings.
++ */
++#define STM32_ICU_TIM1_IRQ_PRIORITY         7
++#define STM32_ICU_TIM2_IRQ_PRIORITY         7
++#define STM32_ICU_TIM3_IRQ_PRIORITY         7
++#define STM32_ICU_TIM4_IRQ_PRIORITY         7
++#define STM32_ICU_TIM5_IRQ_PRIORITY         7
++#define STM32_ICU_TIM8_IRQ_PRIORITY         7
++#define STM32_ICU_TIM9_IRQ_PRIORITY         7
++
++/*
++ * EICU driver system settings.
++ */
++#define STM32_EICU_TIM1_IRQ_PRIORITY         6
++#define STM32_EICU_TIM2_IRQ_PRIORITY         6
++#define STM32_EICU_TIM3_IRQ_PRIORITY         6
++#define STM32_EICU_TIM4_IRQ_PRIORITY         6
++#define STM32_EICU_TIM5_IRQ_PRIORITY         6
++#define STM32_EICU_TIM8_IRQ_PRIORITY         6
++#define STM32_EICU_TIM9_IRQ_PRIORITY         6
++#define STM32_EICU_TIM10_IRQ_PRIORITY        6
++#define STM32_EICU_TIM11_IRQ_PRIORITY        6
++#define STM32_EICU_TIM12_IRQ_PRIORITY        6
++#define STM32_EICU_TIM13_IRQ_PRIORITY        6
++#define STM32_EICU_TIM14_IRQ_PRIORITY        6
++
++/*
++ * MAC driver system settings.
++ */
++#define STM32_MAC_TRANSMIT_BUFFERS          2
++#define STM32_MAC_RECEIVE_BUFFERS           4
++#define STM32_MAC_BUFFERS_SIZE              1522
++#define STM32_MAC_PHY_TIMEOUT               100
++#define STM32_MAC_ETH1_CHANGE_PHY_STATE     TRUE
++#define STM32_MAC_ETH1_IRQ_PRIORITY         13
++#define STM32_MAC_IP_CHECKSUM_OFFLOAD       0
++
++/*
++ * PWM driver system settings.
++ */
++#ifndef STM32_PWM_USE_ADVANCED
++#define STM32_PWM_USE_ADVANCED              FALSE
++#endif
++#define STM32_PWM_TIM1_IRQ_PRIORITY         7
++#define STM32_PWM_TIM2_IRQ_PRIORITY         7
++#define STM32_PWM_TIM3_IRQ_PRIORITY         7
++#define STM32_PWM_TIM4_IRQ_PRIORITY         7
++#define STM32_PWM_TIM5_IRQ_PRIORITY         7
++#define STM32_PWM_TIM8_IRQ_PRIORITY         7
++#define STM32_PWM_TIM9_IRQ_PRIORITY         7
++
++/*
++ * SDC driver system settings.
++ */
++#define STM32_SDC_SDIO_DMA_PRIORITY         3
++#define STM32_SDC_SDIO_IRQ_PRIORITY         9
++#define STM32_SDC_WRITE_TIMEOUT_MS          1000
++#define STM32_SDC_READ_TIMEOUT_MS           1000
++#define STM32_SDC_CLOCK_ACTIVATION_DELAY    10
++#define STM32_SDC_SDIO_UNALIGNED_SUPPORT    TRUE
++#define STM32_SDC_SDIO_PWRSAV               TRUE
++
++/*
++ * SERIAL driver system settings.
++ */
++#define STM32_SERIAL_USART1_PRIORITY        11
++#define STM32_SERIAL_USART2_PRIORITY        11
++#define STM32_SERIAL_USART3_PRIORITY        11
++#define STM32_SERIAL_UART4_PRIORITY         11
++#define STM32_SERIAL_UART5_PRIORITY         11
++#define STM32_SERIAL_USART6_PRIORITY        11
++#define STM32_SERIAL_UART7_PRIORITY         11
++#define STM32_SERIAL_UART8_PRIORITY         11
++
++/*
++ * SPI driver system settings.
++ */
++#define STM32_SPI_SPI1_DMA_PRIORITY         1
++#define STM32_SPI_SPI2_DMA_PRIORITY         1
++#define STM32_SPI_SPI3_DMA_PRIORITY         1
++#define STM32_SPI_SPI4_DMA_PRIORITY         1
++#define STM32_SPI_SPI1_IRQ_PRIORITY         10
++#define STM32_SPI_SPI2_IRQ_PRIORITY         10
++#define STM32_SPI_SPI3_IRQ_PRIORITY         10
++#define STM32_SPI_SPI4_IRQ_PRIORITY         10
++#define STM32_SPI_DMA_ERROR_HOOK(spip)      STM32_DMA_ERROR_HOOK(spip)
++
++/*
++ * ST driver system settings.
++ */
++#define STM32_ST_IRQ_PRIORITY               8
++#ifndef STM32_ST_USE_TIMER
++#define STM32_ST_USE_TIMER                  2
++#endif
++
++#define STM32_IRQ_TIM1_UP_PRIORITY          7
++#define STM32_IRQ_TIM1_UP_TIM10_PRIORITY    7
++#define STM32_IRQ_TIM1_CC_PRIORITY          7
++#define STM32_IRQ_TIM2_PRIORITY             7
++#define STM32_IRQ_TIM3_PRIORITY             7
++#define STM32_IRQ_TIM4_PRIORITY             7
++#define STM32_IRQ_TIM5_PRIORITY             7
++#define STM32_IRQ_TIM6_PRIORITY             7
++#define STM32_IRQ_TIM7_PRIORITY             7
++#define STM32_IRQ_TIM8_BRK_TIM12_PRIORITY   7
++#define STM32_IRQ_TIM1_BRK_TIM9_PRIORITY    7
++#define STM32_IRQ_TIM8_UP_TIM13_PRIORITY    7
++#define STM32_IRQ_TIM8_TRGCO_TIM14_PRIORITY 7
++#define STM32_IRQ_TIM1_TRGCO_TIM11_PRIORITY 7
++#define STM32_IRQ_TIM8_CC_PRIORITY          7
++#define STM32_IRQ_TIM15_PRIORITY            7
++#define STM32_IRQ_TIM16_PRIORITY            7
++#define STM32_IRQ_TIM17_PRIORITY            7
++
++/*
++ * UART driver system settings.
++ */
++#define STM32_UART_USART1_DMA_PRIORITY      0
++#define STM32_UART_USART2_DMA_PRIORITY      0
++#define STM32_UART_USART3_DMA_PRIORITY      0
++#define STM32_UART_UART4_DMA_PRIORITY       0
++#define STM32_UART_UART5_DMA_PRIORITY       0
++#define STM32_UART_USART6_DMA_PRIORITY      0
++#define STM32_UART_DMA_ERROR_HOOK(uartp)    STM32_DMA_ERROR_HOOK(uartp)
++
++#define STM32_IRQ_UART1_PRIORITY            12
++#define STM32_IRQ_UART2_PRIORITY            12
++#define STM32_IRQ_UART3_PRIORITY            12
++#define STM32_IRQ_UART4_PRIORITY            12
++#define STM32_IRQ_UART5_PRIORITY            12
++#define STM32_IRQ_UART6_PRIORITY            12
++#define STM32_IRQ_UART7_PRIORITY            12
++#define STM32_IRQ_UART8_PRIORITY            12
++#define STM32_IRQ_UART9_PRIORITY            12
++#define STM32_IRQ_UART10_PRIORITY           12
++#define STM32_IRQ_USART1_PRIORITY           12
++#define STM32_IRQ_USART2_PRIORITY           12
++#define STM32_IRQ_USART3_PRIORITY           12
++#define STM32_IRQ_USART4_PRIORITY           12
++#define STM32_IRQ_USART5_PRIORITY           12
++#define STM32_IRQ_USART6_PRIORITY           12
++#define STM32_IRQ_USART7_PRIORITY           12
++#define STM32_IRQ_USART8_PRIORITY           12
++#define STM32_IRQ_USART9_PRIORITY           12
++#define STM32_IRQ_USART10_PRIORITY          12
++
++/*
++ * USB driver system settings.
++ */
++#ifndef STM32_USB_OTG1_IRQ_PRIORITY
++#define STM32_USB_OTG1_IRQ_PRIORITY         14
++#endif
++#ifndef STM32_USB_OTG2_IRQ_PRIORITY
++#define STM32_USB_OTG2_IRQ_PRIORITY         14
++#endif
++#ifndef STM32_USB_OTG1_RX_FIFO_SIZE
++#define STM32_USB_OTG1_RX_FIFO_SIZE         512
++#endif
++#ifndef STM32_USB_OTG2_RX_FIFO_SIZE
++#define STM32_USB_OTG2_RX_FIFO_SIZE         1024
++#endif
++#ifndef STM32_USB_OTG_THREAD_PRIO
++#define STM32_USB_OTG_THREAD_PRIO           LOWPRIO
++#endif
++#ifndef STM32_USB_OTG_THREAD_STACK_SIZE
++#define STM32_USB_OTG_THREAD_STACK_SIZE     128
++#endif
++#ifndef STM32_USB_OTGFIFO_FILL_BASEPRI
++#define STM32_USB_OTGFIFO_FILL_BASEPRI      0
++#endif
++
++/*
++ * WDG driver system settings.
++ */
++#define STM32_WDG_USE_IWDG                  FALSE
++
++// limit ISR count per byte
++#define STM32_I2C_ISR_LIMIT                 6
++
++#if defined(STM32F7xx_MCUCONF)
++// disable DMA on I2C by default on F7
++#ifndef STM32_I2C_USE_DMA
++#define STM32_I2C_USE_DMA FALSE
++#endif
++#endif
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c b/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c
+index 3fa4f73..46d57b7 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c
++++ b/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c
+@@ -81,6 +81,11 @@
+ // the 2nd bank of flash needs to be handled differently
+ #define STM32_FLASH_BANK2_START (STM32_FLASH_BASE+0x00080000)
+ 
++#if defined(AT32F4)
++// Artery AT32F435/437: separate implementation of the flash API
++#include "at32_flash.inc"
++#else // !AT32F4
++
+ #if defined(STM32F4)
+ #if BOARD_FLASH_SIZE == 512
+ #define STM32_FLASH_NPAGES  8
+@@ -1175,5 +1180,7 @@ bool stm32_flash_recent_erase(void)
+ }
+ #endif
+ 
++#endif // AT32F4
++
+ #endif // HAL_NO_FLASH_SUPPORT
+ 
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h b/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h
+index cd03247..f32fe63 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h
++++ b/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h
+@@ -51,6 +51,8 @@
+ #include "stm32f1_mcuconf.h"
+ #elif defined(STM32F3)
+ #include "stm32f3_mcuconf.h"
++#elif defined(AT32F4)
++#include "at32f4_mcuconf.h"
+ #elif defined(STM32F4) || defined(STM32F7)
+ #include "stm32f47_mcuconf.h"
+ #elif defined(STM32H730xx) || defined(STM32H723xx)
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
+new file mode 100644
+index 0000000..27da2b0
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
+@@ -0,0 +1,320 @@
++#!/usr/bin/env python3
++
++# flake8: noqa
++'''
++tables for Artery AT32F435/437 MCUs (AT32F435xG/xM, AT32F437xG/xM)
++
++The AT32F435 is a Cortex-M4F at up to 288MHz whose peripherals are
++largely register compatible with the STM32F4 family. ChibiOS support is
++in os/hal/ports/AT32/AT32F4xx and reuses the STM32 LLD drivers with a
++DMAMUX (two DMA controllers of 7 channels each).
++
++The alternate function table was generated from the Betaflight AT32F43x
++pin tables (timer_def.h, serial_uart_at32f43x.c, bus_spi_pinconfig.c and
++bus_i2c_atbsp_init.c) plus the fixed USB and SWD functions. It covers
++timers, UARTs, SPI and I2C.
++'''
++
++# additional build information for ChibiOS
++build = {
++    "CHIBIOS_STARTUP_MK"  : "os/common/startup/ARMCMx/compilers/GCC/mk/startup_at32f4xx.mk",
++    "CHIBIOS_PLATFORM_MK" : "os/hal/ports/AT32/AT32F4xx/platform.mk"
++    }
++
++# MCU parameters
++mcu = {
++    # ram map, as list of (address, size-kb, flags)
++    # flags of 1 means DMA-capable
++    # The SRAM is contiguous. 384KB is the factory default; EOPB0 can
++    # trade zero-wait flash for up to 512KB of SRAM.
++    'RAM_MAP' : [
++        (0x20000000, 384, 1),
++    ],
++
++    'EXPECTED_CLOCK' : 288000000,
++
++    'DEFINES' : {
++        # the STM32F4 code paths apply (USART, ADC, GPIO, TIM register
++        # layouts); AT32F4 selects the AT32 specific code
++        'STM32F4' : '1',
++        'AT32F4' : '1',
++    }
++}
++
++# LQFP100 is the largest package of the AT32F435xG
++pincount = {
++    'A': 16,
++    'B': 16,
++    'C': 16,
++    'D': 16,
++    'E': 16,
++    'F': 16,
++    'G': 16,
++    'H': 16,
++}
++
++# no DMA map as we will dynamically allocate DMA channels using the DMAMUX
++DMA_Map = None
++
++AltFunction_map = {
++	# format is PIN:FUNCTION : AFNUM
++	"PA0:I2C2_SCL"          :	4,
++	"PA0:TIM2_CH1"          :	1,
++	"PA0:TIM5_CH1"          :	2,
++	"PA0:UART4_TX"          :	8,
++	"PA1:I2C2_SDA"          :	4,
++	"PA1:SPI4_MOSI"         :	5,
++	"PA1:TIM2_CH2"          :	1,
++	"PA1:TIM5_CH2"          :	2,
++	"PA1:UART4_RX"          :	8,
++	"PA2:TIM2_CH3"          :	1,
++	"PA2:TIM5_CH3"          :	2,
++	"PA2:TIM9_CH1"          :	3,
++	"PA2:USART2_TX"         :	7,
++	"PA3:TIM2_CH4"          :	1,
++	"PA3:TIM5_CH4"          :	2,
++	"PA3:TIM9_CH2"          :	3,
++	"PA3:USART2_RX"         :	7,
++	"PA4:USART6_TX"         :	8,
++	"PA5:SPI1_SCK"          :	5,
++	"PA5:TIM2_CH1"          :	1,
++	"PA5:TIM8_CH1N"         :	3,
++	"PA5:USART6_RX"         :	8,
++	"PA6:SPI1_MISO"         :	5,
++	"PA6:TIM13_CH1"         :	9,
++	"PA6:TIM3_CH1"          :	2,
++	"PA7:SPI1_MOSI"         :	5,
++	"PA7:TIM14_CH1"         :	9,
++	"PA7:TIM1_CH1N"         :	1,
++	"PA7:TIM3_CH2"          :	2,
++	"PA7:TIM8_CH1N"         :	3,
++	"PA8:I2C3_SCL"          :	4,
++	"PA8:TIM1_CH1"          :	1,
++	"PA8:USART2_TX"         :	8,
++	"PA9:I2C1_SCL"          :	8,
++	"PA9:TIM1_CH2"          :	1,
++	"PA9:USART1_TX"         :	7,
++	"PA10:I2C1_SDA"         :	8,
++	"PA10:TIM1_CH3"         :	1,
++	"PA10:USART1_RX"        :	7,
++	"PA11:I2C2_SCL"         :	4,
++	"PA11:OTG_FS_DM"        :	10,
++	"PA11:SPI4_MISO"        :	6,
++	"PA11:TIM1_CH4"         :	1,
++	"PA11:USART6_TX"        :	8,
++	"PA12:I2C2_SDA"         :	4,
++	"PA12:OTG_FS_DP"        :	10,
++	"PA12:SPI2_MISO"        :	5,
++	"PA12:USART6_RX"        :	8,
++	"PA13:JTMS-SWDIO"       :	0,
++	"PA14:JTCK-SWCLK"       :	0,
++	"PA14:USART2_TX"        :	8,
++	"PA15:TIM2_CH1"         :	1,
++	"PA15:USART1_TX"        :	7,
++	"PA15:USART2_RX"        :	8,
++	"PB0:SPI3_MOSI"         :	7,
++	"PB0:TIM1_CH2N"         :	1,
++	"PB0:TIM3_CH3"          :	2,
++	"PB0:TIM8_CH2N"         :	3,
++	"PB0:USART2_RX"         :	6,
++	"PB1:TIM1_CH3N"         :	1,
++	"PB1:TIM3_CH4"          :	2,
++	"PB1:TIM8_CH3N"         :	3,
++	"PB2:SPI3_MOSI"         :	7,
++	"PB2:TIM20_CH1"         :	2,
++	"PB2:TIM2_CH4"          :	1,
++	"PB3:I2C2_SDA"          :	4,
++	"PB3:SPI1_SCK"          :	5,
++	"PB3:SPI3_SCK"          :	6,
++	"PB3:TIM2_CH2"          :	1,
++	"PB3:UART7_RX"          :	8,
++	"PB3:USART1_RX"         :	7,
++	"PB4:I2C3_SDA"          :	4,
++	"PB4:SPI1_MISO"         :	5,
++	"PB4:SPI3_MISO"         :	6,
++	"PB4:TIM3_CH1"          :	2,
++	"PB4:UART7_TX"          :	8,
++	"PB5:SPI1_MOSI"         :	5,
++	"PB5:SPI3_MOSI"         :	6,
++	"PB5:TIM3_CH2"          :	2,
++	"PB5:UART5_RX"          :	8,
++	"PB6:I2C1_SCL"          :	4,
++	"PB6:TIM4_CH1"          :	2,
++	"PB6:UART5_TX"          :	8,
++	"PB6:USART1_TX"         :	7,
++	"PB7:I2C1_SDA"          :	4,
++	"PB7:SPI4_SCK"          :	6,
++	"PB7:TIM4_CH2"          :	2,
++	"PB7:USART1_RX"         :	7,
++	"PB8:I2C1_SCL"          :	4,
++	"PB8:SPI4_MISO"         :	6,
++	"PB8:TIM10_CH1"         :	3,
++	"PB8:TIM2_CH1"          :	1,
++	"PB8:TIM4_CH3"          :	2,
++	"PB8:UART5_RX"          :	8,
++	"PB9:I2C1_SDA"          :	4,
++	"PB9:I2C2_SDA"          :	7,
++	"PB9:SPI4_MOSI"         :	6,
++	"PB9:TIM11_CH1"         :	3,
++	"PB9:TIM2_CH2"          :	1,
++	"PB9:TIM4_CH4"          :	2,
++	"PB9:UART5_TX"          :	8,
++	"PB10:I2C2_SCL"         :	4,
++	"PB10:SPI2_SCK"         :	5,
++	"PB10:TIM2_CH3"         :	1,
++	"PB10:USART3_TX"        :	7,
++	"PB11:I2C2_SDA"         :	4,
++	"PB11:TIM2_CH4"         :	1,
++	"PB11:TIM5_CH4"         :	2,
++	"PB11:USART3_RX"        :	7,
++	"PB12:SPI3_SCK"         :	7,
++	"PB12:TIM5_CH1"         :	2,
++	"PB13:I2C3_SCL"         :	7,
++	"PB13:SPI2_SCK"         :	5,
++	"PB13:SPI4_SCK"         :	6,
++	"PB13:TIM1_CH1N"        :	1,
++	"PB14:I2C3_SDA"         :	4,
++	"PB14:SPI2_MISO"        :	5,
++	"PB14:TIM12_CH1"        :	9,
++	"PB14:TIM1_CH2N"        :	1,
++	"PB14:TIM8_CH2N"        :	3,
++	"PB15:I2C3_SCL"         :	4,
++	"PB15:SPI2_MOSI"        :	5,
++	"PB15:TIM12_CH2"        :	9,
++	"PB15:TIM1_CH3N"        :	1,
++	"PB15:TIM8_CH3N"        :	3,
++	"PC0:I2C3_SCL"          :	4,
++	"PC0:UART7_TX"          :	8,
++	"PC1:I2C3_SDA"          :	4,
++	"PC1:SPI2_MOSI"         :	7,
++	"PC1:UART7_RX"          :	8,
++	"PC2:SPI2_MISO"         :	5,
++	"PC2:TIM20_CH2"         :	2,
++	"PC2:UART8_TX"          :	8,
++	"PC3:SPI2_MOSI"         :	5,
++	"PC3:UART8_RX"          :	8,
++	"PC4:TIM9_CH1"          :	3,
++	"PC4:USART3_TX"         :	7,
++	"PC5:TIM9_CH2"          :	3,
++	"PC5:USART3_RX"         :	7,
++	"PC6:I2C1_SCL"          :	4,
++	"PC6:TIM3_CH1"          :	2,
++	"PC6:TIM8_CH1"          :	3,
++	"PC6:USART6_TX"         :	8,
++	"PC7:I2C1_SDA"          :	4,
++	"PC7:SPI2_SCK"          :	5,
++	"PC7:TIM3_CH2"          :	2,
++	"PC7:TIM8_CH2"          :	3,
++	"PC7:USART6_RX"         :	8,
++	"PC8:TIM3_CH3"          :	2,
++	"PC8:TIM8_CH3"          :	3,
++	"PC8:UART8_TX"          :	7,
++	"PC9:I2C3_SDA"          :	4,
++	"PC9:TIM3_CH4"          :	2,
++	"PC9:TIM8_CH4"          :	3,
++	"PC9:UART8_RX"          :	7,
++	"PC10:SPI3_SCK"         :	6,
++	"PC10:TIM5_CH2"         :	2,
++	"PC10:UART4_TX"         :	8,
++	"PC10:USART3_TX"        :	7,
++	"PC11:SPI3_MISO"        :	6,
++	"PC11:TIM5_CH3"         :	2,
++	"PC11:UART4_RX"         :	8,
++	"PC11:USART3_RX"        :	7,
++	"PC12:I2C2_SDA"         :	4,
++	"PC12:SPI3_MOSI"        :	6,
++	"PC12:TIM11_CH1N"       :	3,
++	"PC12:UART5_TX"         :	8,
++	"PD0:SPI3_MOSI"         :	6,
++	"PD0:SPI4_MISO"         :	5,
++	"PD1:SPI2_SCK"          :	6,
++	"PD2:UART5_RX"          :	8,
++	"PD3:SPI2_MISO"         :	6,
++	"PD4:SPI2_MOSI"         :	6,
++	"PD12:I2C2_SCL"         :	4,
++	"PD12:TIM4_CH1"         :	2,
++	"PD13:I2C2_SDA"         :	4,
++	"PD13:TIM4_CH2"         :	2,
++	"PD13:UART8_TX"         :	8,
++	"PD14:I2C3_SCL"         :	4,
++	"PD14:TIM4_CH3"         :	2,
++	"PD14:UART8_RX"         :	8,
++	"PD15:I2C3_SDA"         :	4,
++	"PD15:TIM4_CH4"         :	2,
++	"PE0:UART8_RX"          :	8,
++	"PE1:TIM1_CH2N"         :	1,
++	"PE1:TIM20_CH4"         :	6,
++	"PE1:UART8_TX"          :	8,
++	"PE2:TIM20_CH1"         :	6,
++	"PE3:TIM20_CH2"         :	6,
++	"PE3:TIM3_CH1"          :	2,
++	"PE4:TIM20_CH1N"        :	6,
++	"PE4:TIM3_CH2"          :	2,
++	"PE5:TIM20_CH2N"        :	6,
++	"PE5:TIM3_CH3"          :	2,
++	"PE5:TIM9_CH1"          :	2,
++	"PE6:TIM20_CH3N"        :	6,
++	"PE6:TIM3_CH4"          :	2,
++	"PE6:TIM9_CH2"          :	2,
++	"PE7:UART7_RX"          :	8,
++	"PE8:TIM1_CH1N"         :	1,
++	"PE8:UART7_TX"          :	8,
++	"PE9:TIM1_CH1"          :	1,
++	"PE10:TIM1_CH2N"        :	1,
++	"PE10:UART5_TX"         :	8,
++	"PE11:TIM1_CH2"         :	1,
++	"PE11:UART5_RX"         :	8,
++	"PE12:TIM1_CH3N"        :	1,
++	"PE13:SPI1_SCK"         :	4,
++	"PE13:TIM1_CH3"         :	1,
++	"PE14:SPI1_MISO"        :	4,
++	"PE14:TIM1_CH4"         :	1,
++	"PE15:SPI1_MOSI"        :	4,
++	"PF2:TIM20_CH3"         :	2,
++	"PF3:TIM20_CH4"         :	2,
++	"PF4:TIM20_CH1N"        :	2,
++	"PF5:TIM20_CH2N"        :	2,
++	"PF6:TIM10_CH1"         :	3,
++	"PF6:TIM20_CH4"         :	2,
++	"PF6:UART7_RX"          :	8,
++	"PF7:TIM11_CH1"         :	3,
++	"PF7:UART7_TX"          :	8,
++	"PF8:TIM13_CH1"         :	9,
++	"PF9:TIM14_CH1"         :	9,
++	"PF12:TIM20_CH1"        :	2,
++	"PF13:TIM20_CH2"        :	2,
++	"PF14:TIM20_CH3"        :	2,
++	"PF15:TIM20_CH4"        :	2,
++	"PG0:TIM20_CH1N"        :	2,
++	"PG1:TIM20_CH2N"        :	2,
++	"PG2:TIM20_CH3N"        :	2,
++	"PG4:USART6_TX"         :	8,
++	"PG9:USART6_RX"         :	8,
++	"PH2:I2C2_SCL"          :	4,
++	"PH2:TIM5_CH1"          :	2,
++	"PH2:UART4_RX"          :	8,
++	"PH3:I2C2_SDA"          :	4,
++	"PH3:TIM5_CH2"          :	2,
++	"PH3:UART4_TX"          :	8,
++}
++
++ADC1_map = {
++	# format is PIN : ADC1_CHAN
++	# AT32F435/437 datasheet, same channel assignment as STM32F4
++	"PA0"	:	0,
++	"PA1"	:	1,
++	"PA2"	:	2,
++	"PA3"	:	3,
++	"PA4"	:	4,
++	"PA5"	:	5,
++	"PA6"	:	6,
++	"PA7"	:	7,
++	"PB0"	:	8,
++	"PB1"	:	9,
++	"PC0"	:	10,
++	"PC1"	:	11,
++	"PC2"	:	12,
++	"PC3"	:	13,
++	"PC4"	:	14,
++	"PC5"	:	15,
++}
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py
+index 93041f2..d917a45 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py
++++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py
+@@ -817,6 +817,10 @@ class ChibiOSHWDef(hwdef.HWDef):
+     def get_flash_pages_sizes(self):
+         mcu_series = self.mcu_series
+         mcu_type = self.mcu_type
++        if mcu_series.startswith('AT32F4'):
++            # 2KB/4KB physical sectors presented as 16KB logical pages,
++            # see hwdef/common/at32_flash.inc
++            return [16] * (self.get_config('FLASH_SIZE_KB', type=int)//16)
+         if mcu_series.startswith('STM32F4') or mcu_series.startswith('CKS32F4'):
+             if self.get_config('FLASH_SIZE_KB', type=int) == 512:
+                 return [16, 16, 16, 16, 64, 128, 128, 128]
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py
+index 1e3cac5..94d8179 100755
+--- a/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py
++++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py
+@@ -335,7 +335,15 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],
+         else:
+             stream_ofs = 0
+ 
+-        dma_map = generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs)
++        if mcu_type.startswith("AT32F4"):
++            # AT32F43x: two DMA controllers with 7 channels each, numbered
++            # from 1, so use stream indexes 0..6 of each controller
++            # (applied here rather than through stream_ofs so that each
++            # peripheral keeps all of its candidate streams)
++            dma_map = generate_DMAMUX_map_mask(peripheral_list, 0x7F7F, noshare_list, dma_exclude, 0)
++            dma_map = {p: [(d, s + 1) for (d, s) in v] for p, v in dma_map.items()}
++        else:
++            dma_map = generate_DMAMUX_map(peripheral_list, noshare_list, dma_exclude, stream_ofs)
+ 
+     if not quiet:
+         print("Writing DMA map")
+-- 
+2.43.0
+

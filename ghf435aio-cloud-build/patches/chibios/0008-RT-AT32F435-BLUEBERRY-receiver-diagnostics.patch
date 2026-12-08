@@ -1,0 +1,180 @@
+From 080750d8292e857ec30218e5f09ee32ca81c25f7 Mon Sep 17 00:00:00 2001
+From: AT32 port <nightsbird.mobile@gmail.com>
+Date: Fri, 13 Nov 2026 21:04:39 -0600
+Subject: [PATCH 08/13] RT-AT32F435-BLUEBERRY: receiver diagnostics
+
+rcin announces itself before listening, reports UART line errors and the
+first bytes received; new pins command counts edges on every free pin to
+find where a receiver is wired without relying on a UART.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ demos/AT32/RT-AT32F435-BLUEBERRY/main.c | 117 +++++++++++++++++++++++-
+ 1 file changed, 115 insertions(+), 2 deletions(-)
+
+diff --git a/demos/AT32/RT-AT32F435-BLUEBERRY/main.c b/demos/AT32/RT-AT32F435-BLUEBERRY/main.c
+index b41a8e1..e564253 100644
+--- a/demos/AT32/RT-AT32F435-BLUEBERRY/main.c
++++ b/demos/AT32/RT-AT32F435-BLUEBERRY/main.c
+@@ -33,6 +33,7 @@
+  *   adc      battery voltage and current (INAV default scales)
+  *   out <n|all> <us>   50Hz pulses on output 1..9, 0 = stop
+  *   rcin [baud]        bytes/frames from the receiver on UART7 (CRSF default)
++ *   pins     which free pins see a signal (finds where a receiver is wired)
+  *   led / beep         toggle LEDs, short beep
+  *   test     ChibiOS RT and OSLIB test suites
+  */
+@@ -358,27 +359,139 @@ static void cmd_out(BaseSequentialStream *chp, int argc, char *argv[]) {
+   chprintf(chp, "ok" NL);
+ }
+ 
++/* Which UART RX/TX a pin can serve on this board, for the reports below.*/
++static const char *pin_role(char port, unsigned pin) {
++  static const struct { char port; uint8_t pin; const char *role; } roles[] = {
++    {'A', 10, "UART1 RX"}, {'A', 9, "UART1 TX"},
++    {'B', 11, "UART3 RX"}, {'B', 10, "UART3 TX"},
++    {'B', 3, "UART7 RX (receiver TX goes here)"}, {'B', 4, "UART7 TX"},
++    {'B', 8, "UART5 RX / output 7"}, {'B', 9, "UART5 TX / output 6"},
++    {'A', 3, "UART2 RX / output 3"}, {'A', 2, "UART2 TX / output 4"},
++    {'A', 8, "LED strip"}, {'B', 2, "BOOT button"},
++  };
++  for (unsigned i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
++    if (roles[i].port == port && roles[i].pin == pin) {
++      return roles[i].role;
++    }
++  }
++  return "";
++}
++
++/*
++ * Watches the input level of every pin not driven by this firmware for
++ * 500ms and reports the ones that toggle. Works whatever the pin's mode,
++ * so it shows where a receiver's signal arrives without using a UART.
++ */
++static void cmd_pins(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++  /* Skip pins this firmware drives or that carry USB/SWD/SPI/I2C traffic.*/
++  const uint16_t skip_a = (1U << 4) | (1U << 5) | (1U << 6) | (1U << 7) |
++                          (1U << 11) | (1U << 12) | (1U << 13) | (1U << 14);
++  const uint16_t skip_b = (1U << 5) | (1U << 12) | (1U << 13) | (1U << 14) |
++                          (1U << 15);
++  static uint32_t edges_a[16], edges_b[16];
++  memset(edges_a, 0, sizeof(edges_a));
++  memset(edges_b, 0, sizeof(edges_b));
++
++  chprintf(chp, "watching pins for 0.5 s..." NL);
++  chThdSleepMilliseconds(20);
++  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
++  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
++  uint16_t pa = (uint16_t)GPIOA->IDR, pb = (uint16_t)GPIOB->IDR;
++  const uint16_t pa0 = pa, pb0 = pb;
++  const uint32_t t0 = DWT->CYCCNT;
++  while ((DWT->CYCCNT - t0) < STM32_HCLK / 2U) {
++    uint16_t na = (uint16_t)GPIOA->IDR, nb = (uint16_t)GPIOB->IDR;
++    uint16_t ca = (uint16_t)((na ^ pa) & ~skip_a);
++    uint16_t cb = (uint16_t)((nb ^ pb) & ~skip_b);
++    if (ca | cb) {
++      for (unsigned i = 0; i < 16; i++) {
++        if (ca & (1U << i)) edges_a[i]++;
++        if (cb & (1U << i)) edges_b[i]++;
++      }
++    }
++    pa = na;
++    pb = nb;
++  }
++  unsigned active = 0;
++  for (unsigned i = 0; i < 16; i++) {
++    if (edges_a[i]) {
++      chprintf(chp, "  PA%-2u %7lu edges  %s" NL, i, (unsigned long)edges_a[i], pin_role('A', i));
++      active++;
++    }
++    if (edges_b[i]) {
++      chprintf(chp, "  PB%-2u %7lu edges  %s" NL, i, (unsigned long)edges_b[i], pin_role('B', i));
++      active++;
++    }
++  }
++  if (active == 0) {
++    chprintf(chp, "  no pin toggled: no signal reaches the MCU" NL);
++  }
++  chprintf(chp, "idle levels: PB3 (UART7 RX) %s, PB4 (UART7 TX) %s" NL,
++           (pb0 & (1U << 3)) ? "high" : "LOW", (pb0 & (1U << 4)) ? "high" : "LOW");
++  (void)pa0;
++}
++
+ static void cmd_rcin(BaseSequentialStream *chp, int argc, char *argv[]) {
+   uint32_t baud = (argc > 0) ? (uint32_t)atol(argv[0]) : 420000U;
+   SerialConfig sc = { .speed = baud, .cr1 = 0, .cr2 = 0, .cr3 = 0 };
+   uint32_t bytes = 0, sync = 0;
++  uint8_t first[16];
++  event_listener_t el;
++
++  chprintf(chp, "listening on UART7 (RX PB3, TX PB4) at %lu baud for 1 s..." NL,
++           (unsigned long)baud);
++  chThdSleepMilliseconds(20);               /* Let the line reach the host. */
+ 
+   sdStop(&SD7);
+   sdStart(&SD7, &sc);
++  chEvtRegisterMaskWithFlags(chnGetEventSource(&SD7), &el, EVENT_MASK(1),
++                             SD_FRAMING_ERROR | SD_OVERRUN_ERROR |
++                             SD_NOISE_ERROR | SD_PARITY_ERROR | SD_BREAK_DETECTED);
++  (void)chEvtGetAndClearFlags(&el);
++  eventflags_t errs = 0;
++  uint32_t err_events = 0;
++
+   systime_t start = chVTGetSystemTimeX();
+   while (chVTTimeElapsedSinceX(start) < TIME_MS2I(1000)) {
+     msg_t c = sdGetTimeout(&SD7, TIME_MS2I(10));
+     if (c >= 0) {
++      if (bytes < sizeof(first)) {
++        first[bytes] = (uint8_t)c;
++      }
+       bytes++;
+       if (c == 0xC8 || c == 0xEE || c == 0xEA) {
+         sync++;
+       }
+     }
++    eventflags_t f = chEvtGetAndClearFlags(&el);
++    if (f) {
++      errs |= f;
++      err_events++;
++    }
+   }
++  chEvtUnregister(chnGetEventSource(&SD7), &el);
++
+   chprintf(chp, "UART7 @%lu: %lu bytes/s, %lu CRSF sync bytes -> %s" NL,
+            (unsigned long)baud, (unsigned long)bytes, (unsigned long)sync,
+-           bytes == 0 ? "nothing received (bound and powered?)" :
++           bytes == 0 ? "nothing received" :
+            (sync > 10 ? "CRSF/ELRS frames seen" : "data, but not CRSF at this baud"));
++  if (bytes) {
++    chprintf(chp, "first bytes:");
++    for (unsigned i = 0; i < bytes && i < sizeof(first); i++) {
++      chprintf(chp, " %02x", first[i]);
++    }
++    chprintf(chp, NL);
++  }
++  if (errs) {
++    chprintf(chp, "line errors in %lu checks:%s%s%s%s%s" NL, (unsigned long)err_events,
++             (errs & SD_FRAMING_ERROR) ? " framing" : "",
++             (errs & SD_OVERRUN_ERROR) ? " overrun" : "",
++             (errs & SD_NOISE_ERROR) ? " noise" : "",
++             (errs & SD_PARITY_ERROR) ? " parity" : "",
++             (errs & SD_BREAK_DETECTED) ? " break" : "");
++    chprintf(chp, "(framing errors usually mean wrong baud or an inverted signal)" NL);
++  }
+ }
+ 
+ static void cmd_led(BaseSequentialStream *chp, int argc, char *argv[]) {
+@@ -407,7 +520,7 @@ static void cmd_test(BaseSequentialStream *chp, int argc, char *argv[]) {
+ static const ShellCommand commands[] = {
+   {"clocks", cmd_clocks}, {"timing", cmd_timing}, {"imu", cmd_imu},
+   {"baro", cmd_baro}, {"osd", cmd_osd}, {"flash", cmd_flash},
+-  {"adc", cmd_adc}, {"out", cmd_out}, {"rcin", cmd_rcin},
++  {"adc", cmd_adc}, {"out", cmd_out}, {"rcin", cmd_rcin}, {"pins", cmd_pins},
+   {"led", cmd_led}, {"beep", cmd_beep}, {"test", cmd_test},
+   {NULL, NULL}
+ };
+-- 
+2.43.0
+

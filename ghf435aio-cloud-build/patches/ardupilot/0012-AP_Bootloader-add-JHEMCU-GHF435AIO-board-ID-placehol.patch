@@ -1,0 +1,25 @@
+From 03fe60651823f49831d2160aa3fae94f26b7befd Mon Sep 17 00:00:00 2001
+From: c <c@x>
+Date: Sat, 5 Dec 2026 12:41:16 -0600
+Subject: [PATCH 12/14] AP_Bootloader: add JHEMCU-GHF435AIO board ID
+ (placeholder 2852)
+
+---
+ Tools/AP_Bootloader/board_types.txt | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/Tools/AP_Bootloader/board_types.txt b/Tools/AP_Bootloader/board_types.txt
+index 1ff54c0d..d7f2d065 100644
+--- a/Tools/AP_Bootloader/board_types.txt
++++ b/Tools/AP_Bootloader/board_types.txt
+@@ -500,6 +500,7 @@ AP_HW_SakuraRC-H743                  2714
+ 
+ AP_HW_SkyRukh_Surge_H7               2815
+ AP_HW_BlueBerryF435Wing              2851
++AP_HW_JHEMCU_GHF435AIO               2852
+ # IDs 3136-3145 reserved for MADpilot
+ AP_HW_MADPILOT_H7                    3141
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,61 @@
+From d67608439194683e770bd59f1dcb0a61980cabe7 Mon Sep 17 00:00:00 2001
+From: nightsbird <nightsbird.mobile@gmail.com>
+Date: Sat, 14 Nov 2026 00:14:09 -0600
+Subject: [PATCH 08/10] AP_FlashStorage: AT32F4 uses the F1 storage format;
+ BlueBerryF435Wing IMU rotation
+
+AT32F4 builds as STM32F4, which selected the F4 format: it updates
+written half-words by clearing bits. The AT32 flash only programs
+half-words that are still erased, so parameters were never saved. Use
+the F1 format, which only writes erased half-words.
+
+The IMU rotation is now PITCH_180, from tilt tests on the board (it
+matches INAV's CW0_DEG_FLIP).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ libraries/AP_FlashStorage/AP_FlashStorage.h                | 6 ++++--
+ libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat | 6 +++---
+ 2 files changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/libraries/AP_FlashStorage/AP_FlashStorage.h b/libraries/AP_FlashStorage/AP_FlashStorage.h
+index a8fcbc2..6fdd8b3 100644
+--- a/libraries/AP_FlashStorage/AP_FlashStorage.h
++++ b/libraries/AP_FlashStorage/AP_FlashStorage.h
+@@ -48,10 +48,12 @@
+ #define AP_FLASHSTORAGE_TYPE_G4  4 // G4
+ 
+ #ifndef AP_FLASHSTORAGE_TYPE
+-#if defined(STM32F1) || defined(STM32F3)
++#if defined(STM32F1) || defined(STM32F3) || defined(AT32F4)
+ /*
+   the STM32F1 and STM32F3 can't change individual bits from 1 to 0
+-  unless all bits in the 16 bit word are 1
++  unless all bits in the 16 bit word are 1. The same holds for the
++  Artery AT32F4 (which otherwise builds as an STM32F4): programming a
++  half-word that is not 0xFFFF is a programming error
+  */
+ #define AP_FLASHSTORAGE_TYPE AP_FLASHSTORAGE_TYPE_F1
+ #elif defined(STM32H7)
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+index c9d5b56..0227594 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+@@ -106,10 +106,10 @@ DMA_PRIORITY SPI1*
+ DMA_NOSHARE SPI1*
+ 
+ # IMU: ICM-42688-P on SPI1, CS PA4 (WHO_AM_I 0x47 read on the board)
+-# rotation converted from the INAV alignment (CW0_DEG_FLIP) with the
+-# mapping in convert_betaflight_unified.py
++# rotation from bench tilt tests on the board; it matches INAV's
++# CW0_DEG_FLIP (a 180 degree flip about the pitch axis)
+ SPIDEV icm42688 SPI1 DEVID1 IMU1_CS MODE3  2*MHZ 16*MHZ
+-IMU Invensensev3 SPI:icm42688 ROTATION_ROLL_180_YAW_270
++IMU Invensensev3 SPI:icm42688 ROTATION_PITCH_180
+ define HAL_DEFAULT_INS_FAST_SAMPLE 1
+ 
+ # barometer on I2C2 at 0x76: product id 0x10, which is either a DPS310
+-- 
+2.43.0
+

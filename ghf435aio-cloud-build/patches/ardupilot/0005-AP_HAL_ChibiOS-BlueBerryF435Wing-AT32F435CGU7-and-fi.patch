@@ -1,0 +1,123 @@
+From 5ceafcbab4b67b88574c7755e3f01b51afde7394 Mon Sep 17 00:00:00 2001
+From: AT32 port <nightsbird.mobile@gmail.com>
+Date: Fri, 13 Nov 2026 19:04:57 -0600
+Subject: [PATCH 05/10] AP_HAL_ChibiOS: BlueBerryF435Wing: AT32F435CGU7 and
+ fitted sensors
+
+Set from a bench test on the board: ICM-42688-P IMU (WHO_AM_I 0x47),
+DPS310/SPL06 barometer at 0x76, W25N01G NAND flash (JEDEC EF AA 21).
+The MCU is the QFN48 AT32F435CGU7.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
+---
+ .../hwdef/BlueBerryF435Wing/README.md         | 10 +++++-----
+ .../hwdef/BlueBerryF435Wing/hwdef-bl.dat      |  2 +-
+ .../hwdef/BlueBerryF435Wing/hwdef.dat         | 20 ++++++++-----------
+ .../hwdef/scripts/AT32F435xx.py               |  2 +-
+ 4 files changed, 15 insertions(+), 19 deletions(-)
+
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
+index e179d81..79151c2 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
+@@ -1,15 +1,15 @@
+ # BlueBerry F435 Wing Flight Controller
+ 
+ The BlueBerry F435 Wing is a fixed wing flight controller produced by
+-BlueBerry, built around the Artery AT32F435RGT7.
++BlueBerry, built around the Artery AT32F435CGU7.
+ 
+ ## Features
+ 
+-- Artery AT32F435RGT7 microcontroller, Cortex-M4F at 288MHz, 1MB flash, 384KB RAM
+-- One SPI IMU (ICM-42688-P, MPU-6500 or BMI270 depending on batch)
+-- Barometer on I2C (DPS310, SPL06 or BMP280)
++- Artery AT32F435CGU7 microcontroller (QFN48), Cortex-M4F at 288MHz, 1MB flash, 384KB RAM
++- ICM-42688-P IMU (SPI)
++- DPS310 or SPL06 barometer (I2C)
+ - AT7456E/MAX7456 analog OSD
+-- Onboard blackbox flash
++- 128MB W25N01G NAND blackbox flash
+ - 3 UARTs plus USB, one shared with the onboard Bluetooth module
+ - 9 PWM outputs plus one WS2812 LED output
+ - Battery voltage and current sensing
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
+index 1ac2aec..29169ad 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
+@@ -1,5 +1,5 @@
+ # hw definition file for processing by chibios_hwdef.py
+-# Blueberry F435 Wing bootloader (Artery AT32F435RGT7)
++# Blueberry F435 Wing bootloader (Artery AT32F435CGU7)
+ 
+ MCU AT32F4xx AT32F435xx
+ 
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+index 2f401fb..c9d5b56 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
++++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
+@@ -1,5 +1,5 @@
+ # hw definition file for processing by chibios_hwdef.py
+-# for the Blueberry F435 Wing (Artery AT32F435RGT7)
++# for the Blueberry F435 Wing (Artery AT32F435CGU7, QFN48)
+ #
+ # Pinout from the INAV BLUEBERRYF435WING target (maintenance-10.x).
+ 
+@@ -105,23 +105,18 @@ PA8  TIM1_CH1 TIM1 PWM(10) GPIO(59)  # LED strip
+ DMA_PRIORITY SPI1*
+ DMA_NOSHARE SPI1*
+ 
+-# IMU: the board ships with one of these on SPI1, CS PA4
+-# rotations converted from INAV alignments with the mapping in
+-# convert_betaflight_unified.py (CW0 -> YAW_270, CW0_FLIP -> ROLL_180_YAW_270)
++# IMU: ICM-42688-P on SPI1, CS PA4 (WHO_AM_I 0x47 read on the board)
++# rotation converted from the INAV alignment (CW0_DEG_FLIP) with the
++# mapping in convert_betaflight_unified.py
+ SPIDEV icm42688 SPI1 DEVID1 IMU1_CS MODE3  2*MHZ 16*MHZ
+-SPIDEV mpu6500  SPI1 DEVID1 IMU1_CS MODE3  1*MHZ  4*MHZ
+-SPIDEV bmi270   SPI1 DEVID1 IMU1_CS MODE3  1*MHZ 10*MHZ
+ IMU Invensensev3 SPI:icm42688 ROTATION_ROLL_180_YAW_270
+-IMU Invensense   SPI:mpu6500  ROTATION_YAW_270
+-IMU BMI270       SPI:bmi270   ROTATION_YAW_270
+ define HAL_DEFAULT_INS_FAST_SAMPLE 1
+ 
+-# barometer on I2C2
++# barometer on I2C2 at 0x76: product id 0x10, which is either a DPS310
++# or an SPL06 (both read 0x10 there), so probe for both
+ BARO DPS310 I2C:0:0x76
+ BARO SPL06  I2C:0:0x76
+-BARO BMP280 I2C:0:0x76
+ define AP_BARO_BACKEND_DEFAULT_ENABLED 0
+-define AP_BARO_BMP280_ENABLED 1
+ define AP_BARO_DPS280_ENABLED 1
+ define AP_BARO_SPL06_ENABLED 1
+ 
+@@ -136,9 +131,10 @@ define OSD_ENABLED 1
+ define HAL_OSD_TYPE_DEFAULT 1
+ ROMFS_WILDCARD libraries/AP_OSD/fonts/font0.bin
+ 
+-# blackbox flash
++# blackbox flash: W25N01G 1Gbit NAND (JEDEC EF AA 21 read on the board)
+ SPIDEV dataflash SPI2 DEVID1 FLASH1_CS MODE3 32*MHZ 32*MHZ
+ define HAL_LOGGING_DATAFLASH_ENABLED 1
++define HAL_LOGGING_DATAFLASH_DRIVER AP_Logger_W25NXX
+ 
+ define HAL_PARACHUTE_ENABLED 0
+ define HAL_RUNCAM_ENABLED 0
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
+index 27da2b0..b5786b1 100644
+--- a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
++++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
+@@ -41,7 +41,7 @@ mcu = {
+     }
+ }
+ 
+-# LQFP100 is the largest package of the AT32F435xG
++# all ports of the die; smaller packages (e.g. CGU7, QFN48) bond out a subset
+ pincount = {
+     'A': 16,
+     'B': 16,
+-- 
+2.43.0
+

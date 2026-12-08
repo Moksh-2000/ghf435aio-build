@@ -1,0 +1,4112 @@
+From 0bb4e11bea6902f78fc0713fbdc899ce0ed4f3f7 Mon Sep 17 00:00:00 2001
+From: c <c@x>
+Date: Sat, 5 Dec 2026 12:41:15 -0600
+Subject: AT32: JHEMCU GHF435AIO board and bench test
+
+Pin map from Betaflight's config for the board (configs/JHEF/JHEF435).
+Blackbox flash on SPI3, built-in ELRS receiver on USART1, GPS on USART3
+with TX/RX swapped (gps command sets TRPSWAP), motor outputs to the
+on-board AM32 ESC held low. Shell on USB only.
+---
+ demos/AT32/RT-AT32F435-GHF435AIO/Makefile     |  223 ++++
+ demos/AT32/RT-AT32F435-GHF435AIO/cfg/chconf.h |  780 +++++++++++++
+ .../AT32/RT-AT32F435-GHF435AIO/cfg/halconf.h  |  546 +++++++++
+ .../AT32/RT-AT32F435-GHF435AIO/cfg/mcuconf.h  |  412 +++++++
+ demos/AT32/RT-AT32F435-GHF435AIO/cfg/portab.h |    8 +
+ demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.c |  343 ++++++
+ demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.h |   26 +
+ demos/AT32/RT-AT32F435-GHF435AIO/main.c       | 1000 +++++++++++++++++
+ os/hal/boards/JHEMCU_GHF435AIO/board.c        |  266 +++++
+ os/hal/boards/JHEMCU_GHF435AIO/board.h        |  228 ++++
+ os/hal/boards/JHEMCU_GHF435AIO/board.mk       |    9 +
+ os/hal/boards/JHEMCU_GHF435AIO/genboard.py    |  160 +++
+ 12 files changed, 4001 insertions(+)
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/Makefile
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/cfg/chconf.h
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/cfg/halconf.h
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/cfg/mcuconf.h
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/cfg/portab.h
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.c
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.h
+ create mode 100644 demos/AT32/RT-AT32F435-GHF435AIO/main.c
+ create mode 100644 os/hal/boards/JHEMCU_GHF435AIO/board.c
+ create mode 100644 os/hal/boards/JHEMCU_GHF435AIO/board.h
+ create mode 100644 os/hal/boards/JHEMCU_GHF435AIO/board.mk
+ create mode 100644 os/hal/boards/JHEMCU_GHF435AIO/genboard.py
+
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/Makefile b/demos/AT32/RT-AT32F435-GHF435AIO/Makefile
+new file mode 100644
+index 0000000..67dbcdc
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/Makefile
+@@ -0,0 +1,223 @@
++##############################################################################
++# Build global options
++# NOTE: Can be overridden externally.
++#
++
++# Compiler options here.
++ifeq ($(USE_OPT),)
++  USE_OPT = -O2 -ggdb -fomit-frame-pointer -falign-functions=16
++endif
++
++# C specific options here (added to USE_OPT).
++ifeq ($(USE_COPT),)
++  USE_COPT =
++endif
++
++# C++ specific options here (added to USE_OPT).
++ifeq ($(USE_CPPOPT),)
++  USE_CPPOPT = -fno-rtti
++endif
++
++# Enable this if you want the linker to remove unused code and data
++ifeq ($(USE_LINK_GC),)
++  USE_LINK_GC = yes
++endif
++
++# Linker extra options here.
++ifeq ($(USE_LDOPT),)
++  USE_LDOPT =
++endif
++
++# Enable this if you want link time optimizations (LTO)
++ifeq ($(USE_LTO),)
++  USE_LTO = yes
++endif
++
++# If enabled, this option allows to compile the application in THUMB mode.
++ifeq ($(USE_THUMB),)
++  USE_THUMB = yes
++endif
++
++# Enable this if you want to see the full log while compiling.
++ifeq ($(USE_VERBOSE_COMPILE),)
++  USE_VERBOSE_COMPILE = no
++endif
++
++# If enabled, this option makes the build process faster by not compiling
++# modules not used in the current configuration.
++ifeq ($(USE_SMART_BUILD),)
++  USE_SMART_BUILD = yes
++endif
++
++#
++# Build global options
++##############################################################################
++
++##############################################################################
++# Architecture or project specific options
++#
++
++# Stack size to be allocated to the Cortex-M process stack. This stack is
++# the stack used by the main() thread.
++ifeq ($(USE_PROCESS_STACKSIZE),)
++  USE_PROCESS_STACKSIZE = 0x400
++endif
++
++# Stack size to the allocated to the Cortex-M main/exceptions stack. This
++# stack is used for processing interrupts and exceptions.
++ifeq ($(USE_EXCEPTIONS_STACKSIZE),)
++  USE_EXCEPTIONS_STACKSIZE = 0x400
++endif
++
++# Enables the use of FPU (no, softfp, hard).
++ifeq ($(USE_FPU),)
++  USE_FPU = hard
++endif
++
++#
++# Architecture or project specific options
++##############################################################################
++
++##############################################################################
++# Project, sources and paths
++#
++
++# Define project name here
++PROJECT = ghf435aio_bench
++
++# Configuration files directory
++CONFDIR  := ./cfg
++BUILDDIR := ./build
++DEPDIR   := ./.dep
++
++# Imported source files and paths
++CHIBIOS = ../../..
++
++# Licensing files.
++include $(CHIBIOS)/os/license/license.mk
++# Startup files.
++include $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC/mk/startup_at32f4xx.mk
++# HAL-OSAL files (optional).
++include $(CHIBIOS)/os/hal/hal.mk
++include $(CHIBIOS)/os/hal/ports/AT32/AT32F4xx/platform.mk
++include $(CHIBIOS)/os/hal/boards/JHEMCU_GHF435AIO/board.mk
++include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
++# RTOS files (optional).
++include $(CHIBIOS)/os/rt/rt.mk
++include $(CHIBIOS)/os/common/ports/ARMv7-M/compilers/GCC/mk/port.mk
++# Other files (optional).
++include $(CHIBIOS)/os/test/test.mk
++include $(CHIBIOS)/test/rt/rt_test.mk
++include $(CHIBIOS)/test/oslib/oslib_test.mk
++include $(CHIBIOS)/os/hal/lib/streams/streams.mk
++include $(CHIBIOS)/os/various/shell/shell.mk
++
++# Define linker script file here
++LDSCRIPT= $(STARTUPLD)/AT32F435xG.ld
++
++# C sources that can be compiled in ARM or THUMB mode depending on the global
++# setting.
++CSRC = $(ALLCSRC) \
++       $(TESTSRC) \
++       cfg/usbcfg.c \
++       main.c
++
++# C++ sources that can be compiled in ARM or THUMB mode depending on the global
++# setting.
++CPPSRC = $(ALLCPPSRC)
++
++# C sources to be compiled in ARM mode regardless of the global setting.
++# NOTE: Mixing ARM and THUMB mode enables the -mthumb-interwork compiler
++#       option that results in lower performance and larger code size.
++ACSRC =
++
++# C++ sources to be compiled in ARM mode regardless of the global setting.
++# NOTE: Mixing ARM and THUMB mode enables the -mthumb-interwork compiler
++#       option that results in lower performance and larger code size.
++ACPPSRC =
++
++# C sources to be compiled in THUMB mode regardless of the global setting.
++# NOTE: Mixing ARM and THUMB mode enables the -mthumb-interwork compiler
++#       option that results in lower performance and larger code size.
++TCSRC =
++
++# C sources to be compiled in THUMB mode regardless of the global setting.
++# NOTE: Mixing ARM and THUMB mode enables the -mthumb-interwork compiler
++#       option that results in lower performance and larger code size.
++TCPPSRC =
++
++# List ASM source files here
++ASMSRC = $(ALLASMSRC)
++ASMXSRC = $(ALLXASMSRC)
++
++INCDIR = $(CONFDIR) $(ALLINC) $(TESTINC)
++
++#
++# Project, sources and paths
++##############################################################################
++
++##############################################################################
++# Compiler settings
++#
++
++MCU  = cortex-m4
++
++#TRGT = arm-elf-
++TRGT = arm-none-eabi-
++CC   = $(TRGT)gcc
++CPPC = $(TRGT)g++
++# Enable loading with g++ only if you need C++ runtime support.
++# NOTE: You can use C++ even without C++ support if you are careful. C++
++#       runtime support makes code size explode.
++LD   = $(TRGT)gcc
++#LD   = $(TRGT)g++
++CP   = $(TRGT)objcopy
++AS   = $(TRGT)gcc -x assembler-with-cpp
++AR   = $(TRGT)ar
++OD   = $(TRGT)objdump
++SZ   = $(TRGT)size
++HEX  = $(CP) -O ihex
++BIN  = $(CP) -O binary
++
++# ARM-specific options here
++AOPT =
++
++# THUMB-specific options here
++TOPT = -mthumb -DTHUMB
++
++# Define C warning options here
++CWARN = -Wall -Wextra -Wundef -Wstrict-prototypes
++
++# Define C++ warning options here
++CPPWARN = -Wall -Wextra -Wundef
++
++#
++# Compiler settings
++##############################################################################
++
++##############################################################################
++# Start of user section
++#
++
++# List all user C define here, like -D_DEBUG=1
++UDEFS = -DSHELL_CMD_TEST_ENABLED=FALSE
++
++# Define ASM defines here
++UADEFS =
++
++# List all user directories here
++UINCDIR =
++
++# List the user directory to look for the libraries here
++ULIBDIR =
++
++# List all user libraries here
++ULIBS =
++
++#
++# End of user defines
++##############################################################################
++
++RULESPATH = $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC/mk
++include $(RULESPATH)/arm-none-eabi.mk
++include $(RULESPATH)/rules.mk
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/cfg/chconf.h b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/chconf.h
+new file mode 100644
+index 0000000..e52928a
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/chconf.h
+@@ -0,0 +1,780 @@
++/*
++    ChibiOS - Copyright (C) 2006..2020 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++/**
++ * @file    rt/templates/chconf.h
++ * @brief   Configuration file template.
++ * @details A copy of this file must be placed in each project directory, it
++ *          contains the application specific kernel settings.
++ *
++ * @addtogroup config
++ * @details Kernel related settings and hooks.
++ * @{
++ */
++
++#ifndef CHCONF_H
++#define CHCONF_H
++
++#define _CHIBIOS_RT_CONF_
++#define _CHIBIOS_RT_CONF_VER_7_0_
++
++#define ON_LOCK_HOOK {}
++#define ON_UNLOCK_HOOK {}
++
++/*===========================================================================*/
++/**
++ * @name System timers settings
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   System time counter resolution.
++ * @note    Allowed values are 16, 32 or 64 bits.
++ */
++#if !defined(CH_CFG_ST_RESOLUTION)
++#define CH_CFG_ST_RESOLUTION                32
++#endif
++
++/**
++ * @brief   System tick frequency.
++ * @details Frequency of the system timer that drives the system ticks. This
++ *          setting also defines the system tick time unit.
++ */
++#if !defined(CH_CFG_ST_FREQUENCY)
++#define CH_CFG_ST_FREQUENCY                 1000000
++#endif
++
++/**
++ * @brief   Time intervals data size.
++ * @note    Allowed values are 16, 32 or 64 bits.
++ */
++#if !defined(CH_CFG_INTERVALS_SIZE)
++#define CH_CFG_INTERVALS_SIZE               32
++#endif
++
++/**
++ * @brief   Time types data size.
++ * @note    Allowed values are 16 or 32 bits.
++ */
++#if !defined(CH_CFG_TIME_TYPES_SIZE)
++#define CH_CFG_TIME_TYPES_SIZE              32
++#endif
++
++/**
++ * @brief   Time delta constant for the tick-less mode.
++ * @note    If this value is zero then the system uses the classic
++ *          periodic tick. This value represents the minimum number
++ *          of ticks that is safe to specify in a timeout directive.
++ *          The value one is not valid, timeouts are rounded up to
++ *          this value.
++ */
++/* 10 like ArduPilot: at 1MHz a wake-up takes about 3 ticks with the
++   debug options on, more than the RT test window allows with 2.*/
++#if !defined(CH_CFG_ST_TIMEDELTA)
++#define CH_CFG_ST_TIMEDELTA                 10
++#endif
++
++/** @} */
++
++/*===========================================================================*/
++/**
++ * @name Kernel parameters and options
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   Round robin interval.
++ * @details This constant is the number of system ticks allowed for the
++ *          threads before preemption occurs. Setting this value to zero
++ *          disables the preemption for threads with equal priority and the
++ *          round robin becomes cooperative. Note that higher priority
++ *          threads can still preempt, the kernel is always preemptive.
++ * @note    Disabling the round robin preemption makes the kernel more compact
++ *          and generally faster.
++ * @note    The round robin preemption is not supported in tickless mode and
++ *          must be set to zero in that case.
++ */
++#if !defined(CH_CFG_TIME_QUANTUM)
++#define CH_CFG_TIME_QUANTUM                 0
++#endif
++
++/**
++ * @brief   Idle thread automatic spawn suppression.
++ * @details When this option is activated the function @p chSysInit()
++ *          does not spawn the idle thread. The application @p main()
++ *          function becomes the idle thread and must implement an
++ *          infinite loop.
++ */
++#if !defined(CH_CFG_NO_IDLE_THREAD)
++#define CH_CFG_NO_IDLE_THREAD               FALSE
++#endif
++
++/** @} */
++
++/*===========================================================================*/
++/**
++ * @name Performance options
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   OS optimization.
++ * @details If enabled then time efficient rather than space efficient code
++ *          is used when two possible implementations exist.
++ *
++ * @note    This is not related to the compiler optimization options.
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_OPTIMIZE_SPEED)
++#define CH_CFG_OPTIMIZE_SPEED               TRUE
++#endif
++
++/** @} */
++
++/*===========================================================================*/
++/**
++ * @name Subsystem options
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   Time Measurement APIs.
++ * @details If enabled then the time measurement APIs are included in
++ *          the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_TM)
++#define CH_CFG_USE_TM                       TRUE
++#endif
++
++/**
++ * @brief   Threads registry APIs.
++ * @details If enabled then the registry APIs are included in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_REGISTRY)
++#define CH_CFG_USE_REGISTRY                 TRUE
++#endif
++
++/**
++ * @brief   Threads synchronization APIs.
++ * @details If enabled then the @p chThdWait() function is included in
++ *          the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_WAITEXIT)
++#define CH_CFG_USE_WAITEXIT                 TRUE
++#endif
++
++/**
++ * @brief   Semaphores APIs.
++ * @details If enabled then the Semaphores APIs are included in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_SEMAPHORES)
++#define CH_CFG_USE_SEMAPHORES               TRUE
++#endif
++
++/**
++ * @brief   Semaphores queuing mode.
++ * @details If enabled then the threads are enqueued on semaphores by
++ *          priority rather than in FIFO order.
++ *
++ * @note    The default is @p FALSE. Enable this if you have special
++ *          requirements.
++ * @note    Requires @p CH_CFG_USE_SEMAPHORES.
++ */
++#if !defined(CH_CFG_USE_SEMAPHORES_PRIORITY)
++#define CH_CFG_USE_SEMAPHORES_PRIORITY      FALSE
++#endif
++
++/**
++ * @brief   Mutexes APIs.
++ * @details If enabled then the mutexes APIs are included in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_MUTEXES)
++#define CH_CFG_USE_MUTEXES                  TRUE
++#endif
++
++/**
++ * @brief   Enables recursive behavior on mutexes.
++ * @note    Recursive mutexes are heavier and have an increased
++ *          memory footprint.
++ *
++ * @note    The default is @p FALSE.
++ * @note    Requires @p CH_CFG_USE_MUTEXES.
++ */
++#if !defined(CH_CFG_USE_MUTEXES_RECURSIVE)
++#define CH_CFG_USE_MUTEXES_RECURSIVE        FALSE
++#endif
++
++/**
++ * @brief   Conditional Variables APIs.
++ * @details If enabled then the conditional variables APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ * @note    Requires @p CH_CFG_USE_MUTEXES.
++ */
++#if !defined(CH_CFG_USE_CONDVARS)
++#define CH_CFG_USE_CONDVARS                 TRUE
++#endif
++
++/**
++ * @brief   Conditional Variables APIs with timeout.
++ * @details If enabled then the conditional variables APIs with timeout
++ *          specification are included in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ * @note    Requires @p CH_CFG_USE_CONDVARS.
++ */
++#if !defined(CH_CFG_USE_CONDVARS_TIMEOUT)
++#define CH_CFG_USE_CONDVARS_TIMEOUT         TRUE
++#endif
++
++/**
++ * @brief   Events Flags APIs.
++ * @details If enabled then the event flags APIs are included in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_EVENTS)
++#define CH_CFG_USE_EVENTS                   TRUE
++#endif
++
++/**
++ * @brief   Events Flags APIs with timeout.
++ * @details If enabled then the events APIs with timeout specification
++ *          are included in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ * @note    Requires @p CH_CFG_USE_EVENTS.
++ */
++#if !defined(CH_CFG_USE_EVENTS_TIMEOUT)
++#define CH_CFG_USE_EVENTS_TIMEOUT           TRUE
++#endif
++
++/**
++ * @brief   Synchronous Messages APIs.
++ * @details If enabled then the synchronous messages APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_MESSAGES)
++#define CH_CFG_USE_MESSAGES                 TRUE
++#endif
++
++/**
++ * @brief   Synchronous Messages queuing mode.
++ * @details If enabled then messages are served by priority rather than in
++ *          FIFO order.
++ *
++ * @note    The default is @p FALSE. Enable this if you have special
++ *          requirements.
++ * @note    Requires @p CH_CFG_USE_MESSAGES.
++ */
++#if !defined(CH_CFG_USE_MESSAGES_PRIORITY)
++#define CH_CFG_USE_MESSAGES_PRIORITY        FALSE
++#endif
++
++/**
++ * @brief   Dynamic Threads APIs.
++ * @details If enabled then the dynamic threads creation APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ * @note    Requires @p CH_CFG_USE_WAITEXIT.
++ * @note    Requires @p CH_CFG_USE_HEAP and/or @p CH_CFG_USE_MEMPOOLS.
++ */
++#if !defined(CH_CFG_USE_DYNAMIC)
++#define CH_CFG_USE_DYNAMIC                  TRUE
++#endif
++
++/** @} */
++
++/*===========================================================================*/
++/**
++ * @name OSLIB options
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   Mailboxes APIs.
++ * @details If enabled then the asynchronous messages (mailboxes) APIs are
++ *          included in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ * @note    Requires @p CH_CFG_USE_SEMAPHORES.
++ */
++#if !defined(CH_CFG_USE_MAILBOXES)
++#define CH_CFG_USE_MAILBOXES                TRUE
++#endif
++
++/**
++ * @brief   Core Memory Manager APIs.
++ * @details If enabled then the core memory manager APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_MEMCORE)
++#define CH_CFG_USE_MEMCORE                  TRUE
++#endif
++
++/**
++ * @brief   Managed RAM size.
++ * @details Size of the RAM area to be managed by the OS. If set to zero
++ *          then the whole available RAM is used. The core memory is made
++ *          available to the heap allocator and/or can be used directly through
++ *          the simplified core memory allocator.
++ *
++ * @note    In order to let the OS manage the whole RAM the linker script must
++ *          provide the @p __heap_base__ and @p __heap_end__ symbols.
++ * @note    Requires @p CH_CFG_USE_MEMCORE.
++ */
++#if !defined(CH_CFG_MEMCORE_SIZE)
++#define CH_CFG_MEMCORE_SIZE                 0
++#endif
++
++/**
++ * @brief   Heap Allocator APIs.
++ * @details If enabled then the memory heap allocator APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ * @note    Requires @p CH_CFG_USE_MEMCORE and either @p CH_CFG_USE_MUTEXES or
++ *          @p CH_CFG_USE_SEMAPHORES.
++ * @note    Mutexes are recommended.
++ */
++#if !defined(CH_CFG_USE_HEAP)
++#define CH_CFG_USE_HEAP                     TRUE
++#endif
++
++/**
++ * @brief   Memory Pools Allocator APIs.
++ * @details If enabled then the memory pools allocator APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_MEMPOOLS)
++#define CH_CFG_USE_MEMPOOLS                 TRUE
++#endif
++
++/**
++ * @brief   Objects FIFOs APIs.
++ * @details If enabled then the objects FIFOs APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_OBJ_FIFOS)
++#define CH_CFG_USE_OBJ_FIFOS                TRUE
++#endif
++
++/**
++ * @brief   Pipes APIs.
++ * @details If enabled then the pipes APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_PIPES)
++#define CH_CFG_USE_PIPES                    TRUE
++#endif
++
++/**
++ * @brief   Objects Caches APIs.
++ * @details If enabled then the objects caches APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_OBJ_CACHES)
++#define CH_CFG_USE_OBJ_CACHES               TRUE
++#endif
++
++/**
++ * @brief   Delegate threads APIs.
++ * @details If enabled then the delegate threads APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_DELEGATES)
++#define CH_CFG_USE_DELEGATES                TRUE
++#endif
++
++/**
++ * @brief   Jobs Queues APIs.
++ * @details If enabled then the jobs queues APIs are included
++ *          in the kernel.
++ *
++ * @note    The default is @p TRUE.
++ */
++#if !defined(CH_CFG_USE_JOBS)
++#define CH_CFG_USE_JOBS                     TRUE
++#endif
++
++/** @} */
++
++/*===========================================================================*/
++/**
++ * @name Objects factory options
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   Objects Factory APIs.
++ * @details If enabled then the objects factory APIs are included in the
++ *          kernel.
++ *
++ * @note    The default is @p FALSE.
++ */
++#if !defined(CH_CFG_USE_FACTORY)
++#define CH_CFG_USE_FACTORY                  TRUE
++#endif
++
++/**
++ * @brief   Maximum length for object names.
++ * @details If the specified length is zero then the name is stored by
++ *          pointer but this could have unintended side effects.
++ */
++#if !defined(CH_CFG_FACTORY_MAX_NAMES_LENGTH)
++#define CH_CFG_FACTORY_MAX_NAMES_LENGTH     8
++#endif
++
++/**
++ * @brief   Enables the registry of generic objects.
++ */
++#if !defined(CH_CFG_FACTORY_OBJECTS_REGISTRY)
++#define CH_CFG_FACTORY_OBJECTS_REGISTRY     TRUE
++#endif
++
++/**
++ * @brief   Enables factory for generic buffers.
++ */
++#if !defined(CH_CFG_FACTORY_GENERIC_BUFFERS)
++#define CH_CFG_FACTORY_GENERIC_BUFFERS      TRUE
++#endif
++
++/**
++ * @brief   Enables factory for semaphores.
++ */
++#if !defined(CH_CFG_FACTORY_SEMAPHORES)
++#define CH_CFG_FACTORY_SEMAPHORES           TRUE
++#endif
++
++/**
++ * @brief   Enables factory for mailboxes.
++ */
++#if !defined(CH_CFG_FACTORY_MAILBOXES)
++#define CH_CFG_FACTORY_MAILBOXES            TRUE
++#endif
++
++/**
++ * @brief   Enables factory for objects FIFOs.
++ */
++#if !defined(CH_CFG_FACTORY_OBJ_FIFOS)
++#define CH_CFG_FACTORY_OBJ_FIFOS            TRUE
++#endif
++
++/**
++ * @brief   Enables factory for Pipes.
++ */
++#if !defined(CH_CFG_FACTORY_PIPES) || defined(__DOXYGEN__)
++#define CH_CFG_FACTORY_PIPES                TRUE
++#endif
++
++/** @} */
++
++/*===========================================================================*/
++/**
++ * @name Debug options
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   Debug option, kernel statistics.
++ *
++ * @note    The default is @p FALSE.
++ */
++#if !defined(CH_DBG_STATISTICS)
++#define CH_DBG_STATISTICS                   FALSE
++#endif
++
++/**
++ * @brief   Debug option, system state check.
++ * @details If enabled the correct call protocol for system APIs is checked
++ *          at runtime.
++ *
++ * @note    The default is @p FALSE.
++ */
++#if !defined(CH_DBG_SYSTEM_STATE_CHECK)
++#define CH_DBG_SYSTEM_STATE_CHECK           TRUE
++#endif
++
++/**
++ * @brief   Debug option, parameters checks.
++ * @details If enabled then the checks on the API functions input
++ *          parameters are activated.
++ *
++ * @note    The default is @p FALSE.
++ */
++#if !defined(CH_DBG_ENABLE_CHECKS)
++#define CH_DBG_ENABLE_CHECKS                TRUE
++#endif
++
++/**
++ * @brief   Debug option, consistency checks.
++ * @details If enabled then all the assertions in the kernel code are
++ *          activated. This includes consistency checks inside the kernel,
++ *          runtime anomalies and port-defined checks.
++ *
++ * @note    The default is @p FALSE.
++ */
++#if !defined(CH_DBG_ENABLE_ASSERTS)
++#define CH_DBG_ENABLE_ASSERTS               TRUE
++#endif
++
++/**
++ * @brief   Debug option, trace buffer.
++ * @details If enabled then the trace buffer is activated.
++ *
++ * @note    The default is @p CH_DBG_TRACE_MASK_DISABLED.
++ */
++#if !defined(CH_DBG_TRACE_MASK)
++#define CH_DBG_TRACE_MASK                   CH_DBG_TRACE_MASK_ALL
++#endif
++
++/**
++ * @brief   Trace buffer entries.
++ * @note    The trace buffer is only allocated if @p CH_DBG_TRACE_MASK is
++ *          different from @p CH_DBG_TRACE_MASK_DISABLED.
++ */
++#if !defined(CH_DBG_TRACE_BUFFER_SIZE)
++#define CH_DBG_TRACE_BUFFER_SIZE            128
++#endif
++
++/**
++ * @brief   Debug option, stack checks.
++ * @details If enabled then a runtime stack check is performed.
++ *
++ * @note    The default is @p FALSE.
++ * @note    The stack check is performed in a architecture/port dependent way.
++ *          It may not be implemented or some ports.
++ * @note    The default failure mode is to halt the system with the global
++ *          @p panic_msg variable set to @p NULL.
++ */
++#if !defined(CH_DBG_ENABLE_STACK_CHECK)
++#define CH_DBG_ENABLE_STACK_CHECK           TRUE
++#endif
++
++/**
++ * @brief   Debug option, stacks initialization.
++ * @details If enabled then the threads working area is filled with a byte
++ *          value when a thread is created. This can be useful for the
++ *          runtime measurement of the used stack.
++ *
++ * @note    The default is @p FALSE.
++ */
++#if !defined(CH_DBG_FILL_THREADS)
++#define CH_DBG_FILL_THREADS                 TRUE
++#endif
++
++/**
++ * @brief   Debug option, threads profiling.
++ * @details If enabled then a field is added to the @p thread_t structure that
++ *          counts the system ticks occurred while executing the thread.
++ *
++ * @note    The default is @p FALSE.
++ * @note    This debug option is not currently compatible with the
++ *          tickless mode.
++ */
++#if !defined(CH_DBG_THREADS_PROFILING)
++#define CH_DBG_THREADS_PROFILING            FALSE
++#endif
++
++/** @} */
++
++/*===========================================================================*/
++/**
++ * @name Kernel hooks
++ * @{
++ */
++/*===========================================================================*/
++
++/**
++ * @brief   System structure extension.
++ * @details User fields added to the end of the @p ch_system_t structure.
++ */
++#define CH_CFG_SYSTEM_EXTRA_FIELDS                                          \
++  /* Add threads custom fields here.*/
++
++/**
++ * @brief   System initialization hook.
++ * @details User initialization code added to the @p chSysInit() function
++ *          just before interrupts are enabled globally.
++ */
++#define CH_CFG_SYSTEM_INIT_HOOK() {                                         \
++  /* Add threads initialization code here.*/                                \
++}
++
++/**
++ * @brief   Threads descriptor structure extension.
++ * @details User fields added to the end of the @p thread_t structure.
++ */
++#define CH_CFG_THREAD_EXTRA_FIELDS                                          \
++  /* Add threads custom fields here.*/
++
++/**
++ * @brief   Threads initialization hook.
++ * @details User initialization code added to the @p _thread_init() function.
++ *
++ * @note    It is invoked from within @p _thread_init() and implicitly from all
++ *          the threads creation APIs.
++ */
++#define CH_CFG_THREAD_INIT_HOOK(tp) {                                       \
++  /* Add threads initialization code here.*/                                \
++}
++
++/**
++ * @brief   Threads finalization hook.
++ * @details User finalization code added to the @p chThdExit() API.
++ */
++#define CH_CFG_THREAD_EXIT_HOOK(tp) {                                       \
++  /* Add threads finalization code here.*/                                  \
++}
++
++/**
++ * @brief   Context switch hook.
++ * @details This hook is invoked just before switching between threads.
++ */
++#define CH_CFG_CONTEXT_SWITCH_HOOK(ntp, otp) {                              \
++  /* Context switch code here.*/                                            \
++}
++
++/**
++ * @brief   ISR enter hook.
++ */
++#define CH_CFG_IRQ_PROLOGUE_HOOK() {                                        \
++  /* IRQ prologue code here.*/                                              \
++}
++
++/**
++ * @brief   ISR exit hook.
++ */
++#define CH_CFG_IRQ_EPILOGUE_HOOK() {                                        \
++  /* IRQ epilogue code here.*/                                              \
++}
++
++/**
++ * @brief   Idle thread enter hook.
++ * @note    This hook is invoked within a critical zone, no OS functions
++ *          should be invoked from here.
++ * @note    This macro can be used to activate a power saving mode.
++ */
++#define CH_CFG_IDLE_ENTER_HOOK() {                                          \
++  /* Idle-enter code here.*/                                                \
++}
++
++/**
++ * @brief   Idle thread leave hook.
++ * @note    This hook is invoked within a critical zone, no OS functions
++ *          should be invoked from here.
++ * @note    This macro can be used to deactivate a power saving mode.
++ */
++#define CH_CFG_IDLE_LEAVE_HOOK() {                                          \
++  /* Idle-leave code here.*/                                                \
++}
++
++/**
++ * @brief   Idle Loop hook.
++ * @details This hook is continuously invoked by the idle thread loop.
++ */
++#define CH_CFG_IDLE_LOOP_HOOK() {                                           \
++  /* Idle loop code here.*/                                                 \
++}
++
++/**
++ * @brief   System tick event hook.
++ * @details This hook is invoked in the system tick handler immediately
++ *          after processing the virtual timers queue.
++ */
++#define CH_CFG_SYSTEM_TICK_HOOK() {                                         \
++  /* System tick event code here.*/                                         \
++}
++
++/**
++ * @brief   System halt hook.
++ * @details This hook is invoked in case to a system halting error before
++ *          the system is halted.
++ */
++#if !defined(_FROM_ASM_)
++void demo_halt_hook(const char *reason);
++#endif
++#define CH_CFG_SYSTEM_HALT_HOOK(reason) {                                   \
++  demo_halt_hook(reason);                                                   \
++}
++
++/**
++ * @brief   Trace hook.
++ * @details This hook is invoked each time a new record is written in the
++ *          trace buffer.
++ */
++#define CH_CFG_TRACE_HOOK(tep) {                                            \
++  /* Trace code here.*/                                                     \
++}
++
++/** @} */
++
++/*===========================================================================*/
++/* Port-specific settings (override port settings defaulted in chcore.h).    */
++/*===========================================================================*/
++
++/* Configuration options introduced by the current kernel/HAL. */
++#define CH_CFG_SMP_MODE                     FALSE
++
++#define CH_CFG_USE_TIMESTAMP                TRUE
++
++#define CH_CFG_OS_INSTANCE_EXTRA_FIELDS
++
++#define CH_CFG_OS_INSTANCE_INIT_HOOK(oip) {}
++
++#define CH_CFG_RUNTIME_FAULTS_HOOK(mask) {}
++
++/* Required by ArduPilot's ARMv7-M port when stack checking is enabled.*/
++#if !defined(CH_CFG_STACK_OVERFLOW_HOOK)
++#define CH_CFG_STACK_OVERFLOW_HOOK(tp) chSysHalt("stack overflow")
++#endif
++
++#endif  /* CHCONF_H */
++
++/** @} */
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/cfg/halconf.h b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/halconf.h
+new file mode 100644
+index 0000000..ea8c396
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/halconf.h
+@@ -0,0 +1,546 @@
++/*
++    ChibiOS - Copyright (C) 2006..2020 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++/**
++ * @file    templates/halconf.h
++ * @brief   HAL configuration header.
++ * @details HAL configuration file, this file allows to enable or disable the
++ *          various device drivers from your application. You may also use
++ *          this file in order to override the device drivers default settings.
++ *
++ * @addtogroup HAL_CONF
++ * @{
++ */
++
++#ifndef HALCONF_H
++#define HALCONF_H
++
++#define _CHIBIOS_HAL_CONF_
++#define _CHIBIOS_HAL_CONF_VER_9_1_
++
++#include "mcuconf.h"
++
++/**
++ * @brief   Enables the PAL subsystem.
++ */
++#if !defined(HAL_USE_PAL) || defined(__DOXYGEN__)
++#define HAL_USE_PAL                         TRUE
++#endif
++
++/**
++ * @brief   Enables the ADC subsystem.
++ */
++#if !defined(HAL_USE_ADC) || defined(__DOXYGEN__)
++#define HAL_USE_ADC                         TRUE
++#endif
++
++/**
++ * @brief   Enables the CAN subsystem.
++ */
++#if !defined(HAL_USE_CAN) || defined(__DOXYGEN__)
++#define HAL_USE_CAN                         FALSE
++#endif
++
++/**
++ * @brief   Enables the cryptographic subsystem.
++ */
++#if !defined(HAL_USE_CRY) || defined(__DOXYGEN__)
++#define HAL_USE_CRY                         FALSE
++#endif
++
++/**
++ * @brief   Enables the DAC subsystem.
++ */
++#if !defined(HAL_USE_DAC) || defined(__DOXYGEN__)
++#define HAL_USE_DAC                         FALSE
++#endif
++
++/**
++ * @brief   Enables the EFlash subsystem.
++ */
++#if !defined(HAL_USE_EFL) || defined(__DOXYGEN__)
++#define HAL_USE_EFL                         FALSE
++#endif
++
++/**
++ * @brief   Enables the GPT subsystem.
++ */
++#if !defined(HAL_USE_GPT) || defined(__DOXYGEN__)
++#define HAL_USE_GPT                         FALSE
++#endif
++
++/**
++ * @brief   Enables the I2C subsystem.
++ */
++#if !defined(HAL_USE_I2C) || defined(__DOXYGEN__)
++#define HAL_USE_I2C                         TRUE
++#endif
++
++/**
++ * @brief   Enables the I2S subsystem.
++ */
++#if !defined(HAL_USE_I2S) || defined(__DOXYGEN__)
++#define HAL_USE_I2S                         FALSE
++#endif
++
++/**
++ * @brief   Enables the ICU subsystem.
++ */
++#if !defined(HAL_USE_ICU) || defined(__DOXYGEN__)
++#define HAL_USE_ICU                         FALSE
++#endif
++
++/**
++ * @brief   Enables the MAC subsystem.
++ */
++#if !defined(HAL_USE_MAC) || defined(__DOXYGEN__)
++#define HAL_USE_MAC                         FALSE
++#endif
++
++/**
++ * @brief   Enables the MMC_SPI subsystem.
++ */
++#if !defined(HAL_USE_MMC_SPI) || defined(__DOXYGEN__)
++#define HAL_USE_MMC_SPI                     FALSE
++#endif
++
++/**
++ * @brief   Enables the PWM subsystem.
++ */
++#if !defined(HAL_USE_PWM) || defined(__DOXYGEN__)
++#define HAL_USE_PWM                         FALSE
++#endif
++
++/**
++ * @brief   Enables the RTC subsystem.
++ */
++#if !defined(HAL_USE_RTC) || defined(__DOXYGEN__)
++#define HAL_USE_RTC                         FALSE
++#endif
++
++/**
++ * @brief   Enables the SDC subsystem.
++ */
++#if !defined(HAL_USE_SDC) || defined(__DOXYGEN__)
++#define HAL_USE_SDC                         FALSE
++#endif
++
++/**
++ * @brief   Enables the SERIAL subsystem.
++ */
++#if !defined(HAL_USE_SERIAL) || defined(__DOXYGEN__)
++#define HAL_USE_SERIAL                      TRUE
++#endif
++
++/**
++ * @brief   Enables the SERIAL over USB subsystem.
++ */
++#if !defined(HAL_USE_SERIAL_USB) || defined(__DOXYGEN__)
++#define HAL_USE_SERIAL_USB                  TRUE
++#endif
++
++/**
++ * @brief   Enables the SIO subsystem.
++ */
++#if !defined(HAL_USE_SIO) || defined(__DOXYGEN__)
++#define HAL_USE_SIO                         FALSE
++#endif
++
++/**
++ * @brief   Enables the SPI subsystem.
++ */
++#if !defined(HAL_USE_SPI) || defined(__DOXYGEN__)
++#define HAL_USE_SPI                         TRUE
++#endif
++
++/**
++ * @brief   Enables the TRNG subsystem.
++ */
++#if !defined(HAL_USE_TRNG) || defined(__DOXYGEN__)
++#define HAL_USE_TRNG                        FALSE
++#endif
++
++/**
++ * @brief   Enables the UART subsystem.
++ */
++#if !defined(HAL_USE_UART) || defined(__DOXYGEN__)
++#define HAL_USE_UART                        FALSE
++#endif
++
++/**
++ * @brief   Enables the USB subsystem.
++ */
++#if !defined(HAL_USE_USB) || defined(__DOXYGEN__)
++#define HAL_USE_USB                         TRUE
++#endif
++
++/**
++ * @brief   Enables the WDG subsystem.
++ */
++#if !defined(HAL_USE_WDG) || defined(__DOXYGEN__)
++#define HAL_USE_WDG                         FALSE
++#endif
++
++/**
++ * @brief   Enables the WSPI subsystem.
++ */
++#if !defined(HAL_USE_WSPI) || defined(__DOXYGEN__)
++#define HAL_USE_WSPI                        FALSE
++#endif
++
++/*===========================================================================*/
++/* PAL driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(PAL_USE_CALLBACKS) || defined(__DOXYGEN__)
++#define PAL_USE_CALLBACKS                   FALSE
++#endif
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(PAL_USE_WAIT) || defined(__DOXYGEN__)
++#define PAL_USE_WAIT                        FALSE
++#endif
++
++/*===========================================================================*/
++/* ADC driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(ADC_USE_WAIT) || defined(__DOXYGEN__)
++#define ADC_USE_WAIT                        TRUE
++#endif
++
++/**
++ * @brief   Enables the @p adcAcquireBus() and @p adcReleaseBus() APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(ADC_USE_MUTUAL_EXCLUSION) || defined(__DOXYGEN__)
++#define ADC_USE_MUTUAL_EXCLUSION            TRUE
++#endif
++
++/*===========================================================================*/
++/* CAN driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Sleep mode related APIs inclusion switch.
++ */
++#if !defined(CAN_USE_SLEEP_MODE) || defined(__DOXYGEN__)
++#define CAN_USE_SLEEP_MODE                  TRUE
++#endif
++
++/**
++ * @brief   Enforces the driver to use direct callbacks rather than OSAL events.
++ */
++#if !defined(CAN_ENFORCE_USE_CALLBACKS) || defined(__DOXYGEN__)
++#define CAN_ENFORCE_USE_CALLBACKS           FALSE
++#endif
++
++/*===========================================================================*/
++/* CRY driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables the SW fall-back of the cryptographic driver.
++ * @details When enabled, this option, activates a fall-back software
++ *          implementation for algorithms not supported by the underlying
++ *          hardware.
++ * @note    Fall-back implementations may not be present for all algorithms.
++ */
++#if !defined(HAL_CRY_USE_FALLBACK) || defined(__DOXYGEN__)
++#define HAL_CRY_USE_FALLBACK                FALSE
++#endif
++
++/**
++ * @brief   Makes the driver forcibly use the fall-back implementations.
++ */
++#if !defined(HAL_CRY_ENFORCE_FALLBACK) || defined(__DOXYGEN__)
++#define HAL_CRY_ENFORCE_FALLBACK            FALSE
++#endif
++
++/*===========================================================================*/
++/* DAC driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(DAC_USE_WAIT) || defined(__DOXYGEN__)
++#define DAC_USE_WAIT                        TRUE
++#endif
++
++/**
++ * @brief   Enables the @p dacAcquireBus() and @p dacReleaseBus() APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(DAC_USE_MUTUAL_EXCLUSION) || defined(__DOXYGEN__)
++#define DAC_USE_MUTUAL_EXCLUSION            TRUE
++#endif
++
++/*===========================================================================*/
++/* I2C driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables the mutual exclusion APIs on the I2C bus.
++ */
++#if !defined(I2C_USE_MUTUAL_EXCLUSION) || defined(__DOXYGEN__)
++#define I2C_USE_MUTUAL_EXCLUSION            TRUE
++#endif
++
++/*===========================================================================*/
++/* MAC driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables the zero-copy API.
++ */
++#if !defined(MAC_USE_ZERO_COPY) || defined(__DOXYGEN__)
++#define MAC_USE_ZERO_COPY                   FALSE
++#endif
++
++/**
++ * @brief   Enables an event sources for incoming packets.
++ */
++#if !defined(MAC_USE_EVENTS) || defined(__DOXYGEN__)
++#define MAC_USE_EVENTS                      TRUE
++#endif
++
++/*===========================================================================*/
++/* MMC_SPI driver related settings.                                          */
++/*===========================================================================*/
++
++/**
++ * @brief   Delays insertions.
++ * @details If enabled this options inserts delays into the MMC waiting
++ *          routines releasing some extra CPU time for the threads with
++ *          lower priority, this may slow down the driver a bit however.
++ *          This option is recommended also if the SPI driver does not
++ *          use a DMA channel and heavily loads the CPU.
++ */
++#if !defined(MMC_NICE_WAITING) || defined(__DOXYGEN__)
++#define MMC_NICE_WAITING                    TRUE
++#endif
++
++/*===========================================================================*/
++/* SDC driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Number of initialization attempts before rejecting the card.
++ * @note    Attempts are performed at 10mS intervals.
++ */
++#if !defined(SDC_INIT_RETRY) || defined(__DOXYGEN__)
++#define SDC_INIT_RETRY                      100
++#endif
++
++/**
++ * @brief   Include support for MMC cards.
++ * @note    MMC support is not yet implemented so this option must be kept
++ *          at @p FALSE.
++ */
++#if !defined(SDC_MMC_SUPPORT) || defined(__DOXYGEN__)
++#define SDC_MMC_SUPPORT                     FALSE
++#endif
++
++/**
++ * @brief   Delays insertions.
++ * @details If enabled this options inserts delays into the MMC waiting
++ *          routines releasing some extra CPU time for the threads with
++ *          lower priority, this may slow down the driver a bit however.
++ */
++#if !defined(SDC_NICE_WAITING) || defined(__DOXYGEN__)
++#define SDC_NICE_WAITING                    TRUE
++#endif
++
++/**
++ * @brief   OCR initialization constant for V20 cards.
++ */
++#if !defined(SDC_INIT_OCR_V20) || defined(__DOXYGEN__)
++#define SDC_INIT_OCR_V20                    0x50FF8000U
++#endif
++
++/**
++ * @brief   OCR initialization constant for non-V20 cards.
++ */
++#if !defined(SDC_INIT_OCR) || defined(__DOXYGEN__)
++#define SDC_INIT_OCR                        0x80100000U
++#endif
++
++/*===========================================================================*/
++/* SERIAL driver related settings.                                           */
++/*===========================================================================*/
++
++/**
++ * @brief   Default bit rate.
++ * @details Configuration parameter, this is the baud rate selected for the
++ *          default configuration.
++ */
++#if !defined(SERIAL_DEFAULT_BITRATE) || defined(__DOXYGEN__)
++#define SERIAL_DEFAULT_BITRATE              115200
++#endif
++
++/**
++ * @brief   Serial buffers size.
++ * @details Configuration parameter, you can change the depth of the queue
++ *          buffers depending on the requirements of your application.
++ * @note    The default is 16 bytes for both the transmission and receive
++ *          buffers.
++ */
++#if !defined(SERIAL_BUFFERS_SIZE) || defined(__DOXYGEN__)
++#define SERIAL_BUFFERS_SIZE                 16
++#endif
++
++/*===========================================================================*/
++/* SERIAL_USB driver related setting.                                        */
++/*===========================================================================*/
++
++/**
++ * @brief   Serial over USB buffers size.
++ * @details Configuration parameter, the buffer size must be a multiple of
++ *          the USB data endpoint maximum packet size.
++ * @note    The default is 256 bytes for both the transmission and receive
++ *          buffers.
++ */
++#if !defined(SERIAL_USB_BUFFERS_SIZE) || defined(__DOXYGEN__)
++#define SERIAL_USB_BUFFERS_SIZE             64
++#endif
++
++/**
++ * @brief   Serial over USB number of buffers.
++ * @note    The default is 2 buffers.
++ */
++#if !defined(SERIAL_USB_BUFFERS_NUMBER) || defined(__DOXYGEN__)
++#define SERIAL_USB_BUFFERS_NUMBER           8
++#endif
++
++/*===========================================================================*/
++/* SPI driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(SPI_USE_WAIT) || defined(__DOXYGEN__)
++#define SPI_USE_WAIT                        TRUE
++#endif
++
++/**
++ * @brief   Enables circular transfers APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(SPI_USE_CIRCULAR) || defined(__DOXYGEN__)
++#define SPI_USE_CIRCULAR                    FALSE
++#endif
++
++/**
++ * @brief   Enables the @p spiAcquireBus() and @p spiReleaseBus() APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(SPI_USE_MUTUAL_EXCLUSION) || defined(__DOXYGEN__)
++#define SPI_USE_MUTUAL_EXCLUSION            TRUE
++#endif
++
++/**
++ * @brief   Handling method for SPI CS line.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(SPI_SELECT_MODE) || defined(__DOXYGEN__)
++#define SPI_SELECT_MODE                     SPI_SELECT_MODE_LINE
++#endif
++
++/*===========================================================================*/
++/* UART driver related settings.                                             */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(UART_USE_WAIT) || defined(__DOXYGEN__)
++#define UART_USE_WAIT                       FALSE
++#endif
++
++/**
++ * @brief   Enables the @p uartAcquireBus() and @p uartReleaseBus() APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(UART_USE_MUTUAL_EXCLUSION) || defined(__DOXYGEN__)
++#define UART_USE_MUTUAL_EXCLUSION           FALSE
++#endif
++
++/*===========================================================================*/
++/* USB driver related settings.                                              */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(USB_USE_WAIT) || defined(__DOXYGEN__)
++#define USB_USE_WAIT                        FALSE
++#endif
++
++/*===========================================================================*/
++/* WSPI driver related settings.                                             */
++/*===========================================================================*/
++
++/**
++ * @brief   Enables synchronous APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(WSPI_USE_WAIT) || defined(__DOXYGEN__)
++#define WSPI_USE_WAIT                       TRUE
++#endif
++
++/**
++ * @brief   Enables the @p wspiAcquireBus() and @p wspiReleaseBus() APIs.
++ * @note    Disabling this option saves both code and data space.
++ */
++#if !defined(WSPI_USE_MUTUAL_EXCLUSION) || defined(__DOXYGEN__)
++#define WSPI_USE_MUTUAL_EXCLUSION           TRUE
++#endif
++
++/* Configuration options introduced by the current kernel/HAL. */
++#define HAL_USE_SAFETY                      FALSE
++
++#define I2C_ENABLE_SLAVE_MODE               FALSE
++
++#define MMC_IDLE_TIMEOUT_MS                 1000
++
++#define MMC_USE_MUTUAL_EXCLUSION            TRUE
++
++#define SIO_DEFAULT_BITRATE                 38400
++
++#define SIO_USE_SYNCHRONIZATION             TRUE
++
++#define SPI_USE_ASSERT_ON_ERROR             TRUE
++
++#endif /* HALCONF_H */
++
++/** @} */
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/cfg/mcuconf.h b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/mcuconf.h
+new file mode 100644
+index 0000000..12de0c1
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/mcuconf.h
+@@ -0,0 +1,412 @@
++/*
++    ChibiOS - Copyright (C) 2006..2020 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++#ifndef MCUCONF_H
++#define MCUCONF_H
++
++/*
++ * Blueberry F435 Wing bench-test configuration.
++ * The following settings override the default settings present in
++ * the various device driver implementation headers.
++ * Note that the settings for each driver only have effect if the whole
++ * driver is enabled in halconf.h.
++ *
++ * IRQ priorities:
++ * 15...0       Lowest...Highest.
++ *
++ * DMA priorities:
++ * 0...3        Lowest...Highest.
++ */
++
++#define STM32F4xx_MCUCONF
++#define STM32F437_MCUCONF
++
++/*
++ * Config pll clock resource
++ * common frequency config list: pll source selected hick or hext (8mhz)
++ * _________________________________________________________________________________________________
++ * |        |         |         |         |         |         |         |         |        |        |
++ * |pll(mhz)|   288   |   252   |   216   |   192   |   180   |   144   |   108   |   72   |   36   |
++ * |________|_________|_________|_________|_________|_________|_________|_________|_________________|
++ * |        |         |         |         |         |         |         |         |        |        |
++ * |pll_ns  |   144   |   126   |   108   |   96    |   90    |   72    |   108   |   72   |   72   |
++ * |        |         |         |         |         |         |         |         |        |        |
++ * |pll_ms  |   1     |   1     |   1     |   1     |   1     |   1     |   1     |   1    |   1    |
++ * |        |         |         |         |         |         |         |         |        |        |
++ * |pll_fr  |   FR_4  |   FR_4  |   FR_4  |   FR_4  |   FR_4  |   FR_4  |   FR_8  |   FR_8 |   FR_16|
++ * |________|_________|_________|_________|_________|_________|_________|_________|________|________|
++ *
++ * if pll clock source selects hext with other frequency values, or configure pll to other
++ * frequency values, please use the at32 new clock  configuration tool for configuration.
++ */
++
++#if 0
++/* Defaults for 96MHz from DS */
++#define STM32_PLLM_VALUE                    2
++#define STM32_PLLN_VALUE                    192
++#define STM32_PLLP_VALUE                    8
++#define STM32_PPRE1                         STM32_PPRE1_DIV1    /* max 144 MHz */
++#define STM32_PPRE2                         STM32_PPRE2_DIV1    /* max 144 MHz */
++#endif
++
++#if 0
++/* 144 MHz */
++#define STM32_PLLM_VALUE                    1
++#define STM32_PLLN_VALUE                    72
++#define STM32_PLLP_VALUE                    4
++#define STM32_PPRE1                         STM32_PPRE1_DIV1    /* max 144 MHz */
++#define STM32_PPRE2                         STM32_PPRE2_DIV1    /* max 144 MHz */
++#endif
++
++#if 0
++/* 216 MHz */
++#define STM32_PLLM_VALUE                    1
++#define STM32_PLLN_VALUE                    108
++#define STM32_PLLP_VALUE                    4
++#define STM32_PPRE1                         STM32_PPRE1_DIV2    /* max 144 MHz */
++#define STM32_PPRE2                         STM32_PPRE2_DIV2    /* max 144 MHz */
++#endif
++
++#if 1
++/* 288 MHz */
++#define STM32_PLLM_VALUE                    1
++#define STM32_PLLN_VALUE                    144
++#define STM32_PLLP_VALUE                    4
++#define STM32_PPRE1                         STM32_PPRE1_DIV2    /* max 144 MHz */
++#define STM32_PPRE2                         STM32_PPRE2_DIV2    /* max 144 MHz */
++#endif
++
++/*
++ * HAL driver system settings.
++ */
++#define STM32_NO_INIT                       FALSE
++#define STM32_PVD_ENABLE                    FALSE
++#define STM32_PLS                           STM32_PLS_LEV0
++#define STM32_BKPRAM_ENABLE                 FALSE
++#define STM32_HSI_ENABLED                   TRUE
++#define STM32_LSI_ENABLED                   TRUE
++#define STM32_HSE_ENABLED                   TRUE
++#define STM32_LSE_ENABLED                   FALSE
++#define STM32_CLOCK48_REQUIRED              TRUE
++#define STM32_SW                            STM32_SW_PLL
++#define STM32_PLLSRC                        STM32_PLLSRC_HSE
++#define STM32_HPRE                          STM32_HPRE_DIV1
++#define STM32_RTCSEL                        STM32_RTCSEL_LSI
++#define STM32_RTCPRE_VALUE                  8
++#define STM32_MCO1SEL                       STM32_MCO1SEL_HSI
++#define STM32_MCO1PRE                       STM32_MCO1PRE_DIV1
++#define STM32_MCO2SEL                       STM32_MCO2SEL_SYSCLK
++#define STM32_MCO2PRE                       STM32_MCO2PRE_DIV5
++
++/*
++ * IRQ system settings.
++ */
++#define STM32_IRQ_EXTI0_PRIORITY            6
++#define STM32_IRQ_EXTI1_PRIORITY            6
++#define STM32_IRQ_EXTI2_PRIORITY            6
++#define STM32_IRQ_EXTI3_PRIORITY            6
++#define STM32_IRQ_EXTI4_PRIORITY            6
++#define STM32_IRQ_EXTI5_9_PRIORITY          6
++#define STM32_IRQ_EXTI10_15_PRIORITY        6
++#define STM32_IRQ_EXTI16_PRIORITY           6
++#define STM32_IRQ_EXTI17_PRIORITY           15
++#define STM32_IRQ_EXTI18_PRIORITY           6
++#define STM32_IRQ_EXTI19_PRIORITY           6
++#define STM32_IRQ_EXTI20_PRIORITY           6
++#define STM32_IRQ_EXTI21_PRIORITY           15
++#define STM32_IRQ_EXTI22_PRIORITY           15
++
++#define STM32_IRQ_TIM1_BRK_TIM9_PRIORITY    7
++#define STM32_IRQ_TIM1_UP_TIM10_PRIORITY    7
++#define STM32_IRQ_TIM1_TRGCO_TIM11_PRIORITY 7
++#define STM32_IRQ_TIM1_CC_PRIORITY          7
++#define STM32_IRQ_TIM2_PRIORITY             7
++#define STM32_IRQ_TIM3_PRIORITY             7
++#define STM32_IRQ_TIM4_PRIORITY             7
++#define STM32_IRQ_TIM5_PRIORITY             7
++#define STM32_IRQ_TIM6_PRIORITY             7
++#define STM32_IRQ_TIM7_PRIORITY             7
++#define STM32_IRQ_TIM8_BRK_TIM12_PRIORITY   7
++#define STM32_IRQ_TIM8_UP_TIM13_PRIORITY    7
++#define STM32_IRQ_TIM8_TRGCO_TIM14_PRIORITY 7
++#define STM32_IRQ_TIM8_CC_PRIORITY          7
++
++#define STM32_IRQ_USART1_PRIORITY           12
++#define STM32_IRQ_USART2_PRIORITY           12
++#define STM32_IRQ_USART3_PRIORITY           12
++#define STM32_IRQ_UART4_PRIORITY            12
++#define STM32_IRQ_UART5_PRIORITY            12
++#define STM32_IRQ_USART6_PRIORITY           12
++#define STM32_IRQ_UART7_PRIORITY            12
++#define STM32_IRQ_UART8_PRIORITY            12
++
++/*
++ * ADC driver system settings.
++ */
++#define STM32_ADC_ADCPRE                    ADC_CCR_ADCPRE_DIV4
++#define STM32_ADC_USE_ADC1                  TRUE
++#define STM32_ADC_USE_ADC2                  FALSE
++#define STM32_ADC_USE_ADC3                  FALSE
++#define STM32_ADC_ADC1_DMA_STREAM           STM32_DMA_STREAM_ID_ANY
++#define STM32_ADC_ADC2_DMA_STREAM           STM32_DMA_STREAM_ID_ANY
++#define STM32_ADC_ADC3_DMA_STREAM           STM32_DMA_STREAM_ID_ANY
++#define STM32_ADC_ADC1_DMA_PRIORITY         2
++#define STM32_ADC_ADC2_DMA_PRIORITY         2
++#define STM32_ADC_ADC3_DMA_PRIORITY         2
++#define STM32_ADC_IRQ_PRIORITY              6
++#define STM32_ADC_ADC1_DMA_IRQ_PRIORITY     6
++#define STM32_ADC_ADC2_DMA_IRQ_PRIORITY     6
++#define STM32_ADC_ADC3_DMA_IRQ_PRIORITY     6
++
++/*
++ * CAN driver system settings.
++ */
++#define STM32_CAN_USE_CAN1                  FALSE
++#define STM32_CAN_USE_CAN2                  FALSE
++#define STM32_CAN_CAN1_IRQ_PRIORITY         11
++#define STM32_CAN_CAN2_IRQ_PRIORITY         11
++
++/*
++ * DAC driver system settings.
++ */
++#define STM32_DAC_DUAL_MODE                 FALSE
++#define STM32_DAC_USE_DAC1_CH1              FALSE
++#define STM32_DAC_USE_DAC1_CH2              FALSE
++#define STM32_DAC_DAC1_CH1_IRQ_PRIORITY     10
++#define STM32_DAC_DAC1_CH2_IRQ_PRIORITY     10
++#define STM32_DAC_DAC1_CH1_DMA_PRIORITY     2
++#define STM32_DAC_DAC1_CH2_DMA_PRIORITY     2
++#define STM32_DAC_DAC1_CH1_DMA_STREAM       STM32_DMA_STREAM_ID_ANY
++#define STM32_DAC_DAC1_CH2_DMA_STREAM       STM32_DMA_STREAM_ID_ANY
++
++/*
++ * GPT driver system settings.
++ */
++#define STM32_GPT_USE_TIM1                  FALSE
++#define STM32_GPT_USE_TIM2                  FALSE
++#define STM32_GPT_USE_TIM3                  FALSE
++#define STM32_GPT_USE_TIM4                  FALSE
++#define STM32_GPT_USE_TIM5                  FALSE
++#define STM32_GPT_USE_TIM6                  FALSE
++#define STM32_GPT_USE_TIM7                  FALSE
++#define STM32_GPT_USE_TIM8                  FALSE
++#define STM32_GPT_USE_TIM9                  FALSE
++#define STM32_GPT_USE_TIM10                 FALSE
++#define STM32_GPT_USE_TIM11                 FALSE
++#define STM32_GPT_USE_TIM12                 FALSE
++#define STM32_GPT_USE_TIM13                 FALSE
++#define STM32_GPT_USE_TIM14                 FALSE
++
++/*
++ * I2C driver system settings.
++ */
++#define STM32_I2C_USE_I2C1                  FALSE
++#define STM32_I2C_USE_I2C2                  TRUE
++#define STM32_I2C_USE_I2C3                  FALSE
++#define STM32_I2C_BUSY_TIMEOUT              50
++#define STM32_I2C_I2C1_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2C_I2C1_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2C_I2C2_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2C_I2C2_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2C_I2C3_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2C_I2C3_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2C_I2C1_IRQ_PRIORITY         5
++#define STM32_I2C_I2C2_IRQ_PRIORITY         5
++#define STM32_I2C_I2C3_IRQ_PRIORITY         5
++#define STM32_I2C_I2C1_DMA_PRIORITY         3
++#define STM32_I2C_I2C2_DMA_PRIORITY         3
++#define STM32_I2C_I2C3_DMA_PRIORITY         3
++#define STM32_I2C_DMA_ERROR_HOOK(i2cp)      osalSysHalt("DMA failure")
++
++/*
++ * I2S driver system settings.
++ */
++#define STM32_I2S_USE_SPI2                  FALSE
++#define STM32_I2S_USE_SPI3                  FALSE
++#define STM32_I2S_SPI2_IRQ_PRIORITY         10
++#define STM32_I2S_SPI3_IRQ_PRIORITY         10
++#define STM32_I2S_SPI2_DMA_PRIORITY         1
++#define STM32_I2S_SPI3_DMA_PRIORITY         1
++#define STM32_I2S_SPI2_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2S_SPI2_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2S_SPI3_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2S_SPI3_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_I2S_DMA_ERROR_HOOK(i2sp)      osalSysHalt("DMA failure")
++
++/*
++ * ICU driver system settings.
++ */
++#define STM32_ICU_USE_TIM1                  FALSE
++#define STM32_ICU_USE_TIM2                  FALSE
++#define STM32_ICU_USE_TIM3                  FALSE
++#define STM32_ICU_USE_TIM4                  FALSE
++#define STM32_ICU_USE_TIM5                  FALSE
++#define STM32_ICU_USE_TIM8                  FALSE
++#define STM32_ICU_USE_TIM9                  FALSE
++#define STM32_ICU_USE_TIM10                 FALSE
++#define STM32_ICU_USE_TIM11                 FALSE
++#define STM32_ICU_USE_TIM12                 FALSE
++#define STM32_ICU_USE_TIM13                 FALSE
++#define STM32_ICU_USE_TIM14                 FALSE
++
++/*
++ * MAC driver system settings.
++ */
++#define STM32_MAC_TRANSMIT_BUFFERS          2
++#define STM32_MAC_RECEIVE_BUFFERS           4
++#define STM32_MAC_BUFFERS_SIZE              1522
++#define STM32_MAC_PHY_TIMEOUT               100
++#define STM32_MAC_ETH1_CHANGE_PHY_STATE     TRUE
++#define STM32_MAC_ETH1_IRQ_PRIORITY         13
++#define STM32_MAC_IP_CHECKSUM_OFFLOAD       0
++
++/*
++ * PWM driver system settings.
++ */
++#define STM32_PWM_USE_ADVANCED              FALSE
++#define STM32_PWM_USE_TIM1                  FALSE
++#define STM32_PWM_USE_TIM2                  FALSE
++#define STM32_PWM_USE_TIM3                  FALSE
++#define STM32_PWM_USE_TIM4                  FALSE
++#define STM32_PWM_USE_TIM5                  FALSE
++#define STM32_PWM_USE_TIM8                  FALSE
++#define STM32_PWM_USE_TIM9                  FALSE
++#define STM32_PWM_USE_TIM10                 FALSE
++#define STM32_PWM_USE_TIM11                 FALSE
++#define STM32_PWM_USE_TIM12                 FALSE
++#define STM32_PWM_USE_TIM13                 FALSE
++#define STM32_PWM_USE_TIM14                 FALSE
++
++/*
++ * RTC driver system settings.
++ */
++#define STM32_RTC_PRESA_VALUE               32
++#define STM32_RTC_PRESS_VALUE               1024
++#define STM32_RTC_CR_INIT                   0
++#define STM32_RTC_TAMPCR_INIT               0
++
++/*
++ * SDC driver system settings.
++ */
++#define STM32_SDC_SDIO_DMA_PRIORITY         3
++#define STM32_SDC_SDIO_IRQ_PRIORITY         9
++#define STM32_SDC_WRITE_TIMEOUT_MS          1000
++#define STM32_SDC_READ_TIMEOUT_MS           1000
++#define STM32_SDC_CLOCK_ACTIVATION_DELAY    10
++#define STM32_SDC_SDIO_UNALIGNED_SUPPORT    TRUE
++#define STM32_SDC_SDIO_DMA_STREAM           STM32_DMA_STREAM_ID_ANY
++
++/*
++ * SERIAL driver system settings.
++ */
++#define STM32_SERIAL_USE_USART1             TRUE
++#define STM32_SERIAL_USE_USART2             FALSE
++#define STM32_SERIAL_USE_USART3             TRUE
++#define STM32_SERIAL_USE_UART4              FALSE
++#define STM32_SERIAL_USE_UART5              FALSE
++#define STM32_SERIAL_USE_USART6             FALSE
++
++/*
++ * SPI driver system settings.
++ */
++#define STM32_SPI_USE_SPI1                  TRUE
++#define STM32_SPI_USE_SPI2                  TRUE
++#define STM32_SPI_USE_SPI3                  TRUE
++#define STM32_SPI_USE_SPI4                  FALSE
++#define STM32_SPI_USE_SPI5                  FALSE
++#define STM32_SPI_USE_SPI6                  FALSE
++#define STM32_SPI_SPI1_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI1_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI2_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI2_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI3_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI3_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI4_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI4_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI5_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI5_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI6_RX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI6_TX_DMA_STREAM        STM32_DMA_STREAM_ID_ANY
++#define STM32_SPI_SPI1_DMA_PRIORITY         1
++#define STM32_SPI_SPI2_DMA_PRIORITY         1
++#define STM32_SPI_SPI3_DMA_PRIORITY         1
++#define STM32_SPI_SPI4_DMA_PRIORITY         1
++#define STM32_SPI_SPI5_DMA_PRIORITY         1
++#define STM32_SPI_SPI6_DMA_PRIORITY         1
++#define STM32_SPI_SPI1_IRQ_PRIORITY         10
++#define STM32_SPI_SPI2_IRQ_PRIORITY         10
++#define STM32_SPI_SPI3_IRQ_PRIORITY         10
++#define STM32_SPI_SPI4_IRQ_PRIORITY         10
++#define STM32_SPI_SPI5_IRQ_PRIORITY         10
++#define STM32_SPI_SPI6_IRQ_PRIORITY         10
++#define STM32_SPI_DMA_ERROR_HOOK(spip)      osalSysHalt("DMA failure")
++
++/*
++ * ST driver system settings.
++ */
++#define STM32_ST_IRQ_PRIORITY               8
++#define STM32_ST_USE_TIMER                  5
++
++/*
++ * UART driver system settings.
++ */
++#define STM32_UART_USE_USART1               FALSE
++#define STM32_UART_USE_USART2               FALSE
++#define STM32_UART_USE_USART3               FALSE
++#define STM32_UART_USE_UART4                FALSE
++#define STM32_UART_USE_UART5                FALSE
++#define STM32_UART_USE_USART6               FALSE
++#define STM32_UART_USART1_RX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART1_TX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART2_RX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART2_TX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART3_RX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART3_TX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_UART4_RX_DMA_STREAM      STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_UART4_TX_DMA_STREAM      STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_UART5_RX_DMA_STREAM      STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_UART5_TX_DMA_STREAM      STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART6_RX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART6_TX_DMA_STREAM     STM32_DMA_STREAM_ID_ANY
++#define STM32_UART_USART1_DMA_PRIORITY      0
++#define STM32_UART_USART2_DMA_PRIORITY      0
++#define STM32_UART_USART3_DMA_PRIORITY      0
++#define STM32_UART_UART4_DMA_PRIORITY       0
++#define STM32_UART_UART5_DMA_PRIORITY       0
++#define STM32_UART_USART6_DMA_PRIORITY      0
++#define STM32_UART_DMA_ERROR_HOOK(uartp)    osalSysHalt("DMA failure")
++
++/*
++ * USB driver system settings.
++ */
++#define STM32_USB_USE_OTG1                  TRUE
++#define STM32_USB_USE_OTG2                  FALSE
++#define STM32_USB_OTG1_IRQ_PRIORITY         14
++#define STM32_USB_OTG2_IRQ_PRIORITY         14
++#define STM32_USB_OTG1_RX_FIFO_SIZE         512
++#define STM32_USB_OTG2_RX_FIFO_SIZE         1024
++#define STM32_USB_HOST_WAKEUP_DURATION      2
++
++/*
++ * WDG driver system settings.
++ */
++#define STM32_WDG_USE_IWDG                  FALSE
++
++/* GHF435AIO: no UART7 (PB3/PB4 are SPI3).*/
++#define STM32_SERIAL_USE_UART7              FALSE
++#define STM32_SERIAL_USE_UART8              FALSE
++
++#endif /* MCUCONF_H */
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/cfg/portab.h b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/portab.h
+new file mode 100644
+index 0000000..1413aa5
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/portab.h
+@@ -0,0 +1,8 @@
++/* Board portability glue for the shared USB CDC configuration.*/
++#ifndef PORTAB_H
++#define PORTAB_H
++
++#define PORTAB_USB1                 USBD1
++#define PORTAB_SDU1                 SDU1
++
++#endif /* PORTAB_H */
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.c b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.c
+new file mode 100644
+index 0000000..18c4e70
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.c
+@@ -0,0 +1,343 @@
++/*
++    ChibiOS - Copyright (C) 2006-2026 Giovanni Di Sirio.
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++#include "hal.h"
++#include "portab.h"
++
++/* Virtual serial port over USB.*/
++SerialUSBDriver PORTAB_SDU1;
++
++/*
++ * Endpoints to be used for USBD1.
++ */
++#define USB1_DATA_REQUEST_EP            1
++#define USB1_DATA_AVAILABLE_EP          1
++#define USB1_INTERRUPT_REQUEST_EP       2
++
++/*
++ * USB Device Descriptor.
++ */
++static const uint8_t vcom_device_descriptor_data[18] = {
++  USB_DESC_DEVICE       (0x0110,        /* bcdUSB (1.1).                    */
++                         0x02,          /* bDeviceClass (CDC).              */
++                         0x00,          /* bDeviceSubClass.                 */
++                         0x00,          /* bDeviceProtocol.                 */
++                         0x40,          /* bMaxPacketSize.                  */
++                         0x0483,        /* idVendor (ST).                   */
++                         0x5740,        /* idProduct.                       */
++                         0x0200,        /* bcdDevice.                       */
++                         1,             /* iManufacturer.                   */
++                         2,             /* iProduct.                        */
++                         3,             /* iSerialNumber.                   */
++                         1)             /* bNumConfigurations.              */
++};
++
++/*
++ * Device Descriptor wrapper.
++ */
++static const USBDescriptor vcom_device_descriptor = {
++  sizeof vcom_device_descriptor_data,
++  vcom_device_descriptor_data
++};
++
++/* Configuration Descriptor tree for a CDC.*/
++static const uint8_t vcom_configuration_descriptor_data[67] = {
++  /* Configuration Descriptor.*/
++  USB_DESC_CONFIGURATION(67,            /* wTotalLength.                    */
++                         0x02,          /* bNumInterfaces.                  */
++                         0x01,          /* bConfigurationValue.             */
++                         0,             /* iConfiguration.                  */
++                         0xC0,          /* bmAttributes (self powered).     */
++                         50),           /* bMaxPower (100mA).               */
++  /* Interface Descriptor.*/
++  USB_DESC_INTERFACE    (0x00,          /* bInterfaceNumber.                */
++                         0x00,          /* bAlternateSetting.               */
++                         0x01,          /* bNumEndpoints.                   */
++                         0x02,          /* bInterfaceClass (Communications
++                                           Interface Class, CDC section
++                                           4.2).                            */
++                         0x02,          /* bInterfaceSubClass (Abstract
++                                         Control Model, CDC section 4.3).   */
++                         0x01,          /* bInterfaceProtocol (AT commands,
++                                           CDC section 4.4).                */
++                         0),            /* iInterface.                      */
++  /* Header Functional Descriptor (CDC section 5.2.3).*/
++  USB_DESC_BYTE         (5),            /* bLength.                         */
++  USB_DESC_BYTE         (0x24),         /* bDescriptorType (CS_INTERFACE).  */
++  USB_DESC_BYTE         (0x00),         /* bDescriptorSubtype (Header
++                                           Functional Descriptor.           */
++  USB_DESC_BCD          (0x0110),       /* bcdCDC.                          */
++  /* Call Management Functional Descriptor. */
++  USB_DESC_BYTE         (5),            /* bFunctionLength.                 */
++  USB_DESC_BYTE         (0x24),         /* bDescriptorType (CS_INTERFACE).  */
++  USB_DESC_BYTE         (0x01),         /* bDescriptorSubtype (Call Management
++                                           Functional Descriptor).          */
++  USB_DESC_BYTE         (0x00),         /* bmCapabilities (D0+D1).          */
++  USB_DESC_BYTE         (0x01),         /* bDataInterface.                  */
++  /* ACM Functional Descriptor.*/
++  USB_DESC_BYTE         (4),            /* bFunctionLength.                 */
++  USB_DESC_BYTE         (0x24),         /* bDescriptorType (CS_INTERFACE).  */
++  USB_DESC_BYTE         (0x02),         /* bDescriptorSubtype (Abstract
++                                           Control Management Descriptor).  */
++  USB_DESC_BYTE         (0x02),         /* bmCapabilities.                  */
++  /* Union Functional Descriptor.*/
++  USB_DESC_BYTE         (5),            /* bFunctionLength.                 */
++  USB_DESC_BYTE         (0x24),         /* bDescriptorType (CS_INTERFACE).  */
++  USB_DESC_BYTE         (0x06),         /* bDescriptorSubtype (Union
++                                           Functional Descriptor).          */
++  USB_DESC_BYTE         (0x00),         /* bMasterInterface (Communication
++                                           Class Interface).                */
++  USB_DESC_BYTE         (0x01),         /* bSlaveInterface0 (Data Class
++                                           Interface).                      */
++  /* Endpoint 2 Descriptor.*/
++  USB_DESC_ENDPOINT     (USB1_INTERRUPT_REQUEST_EP|0x80,
++                         0x03,          /* bmAttributes (Interrupt).        */
++                         0x0008,        /* wMaxPacketSize.                  */
++                         0xFF),         /* bInterval.                       */
++  /* Interface Descriptor.*/
++  USB_DESC_INTERFACE    (0x01,          /* bInterfaceNumber.                */
++                         0x00,          /* bAlternateSetting.               */
++                         0x02,          /* bNumEndpoints.                   */
++                         0x0A,          /* bInterfaceClass (Data Class
++                                           Interface, CDC section 4.5).     */
++                         0x00,          /* bInterfaceSubClass (CDC section
++                                           4.6).                            */
++                         0x00,          /* bInterfaceProtocol (CDC section
++                                           4.7).                            */
++                         0x00),         /* iInterface.                      */
++  /* Endpoint 3 Descriptor.*/
++  USB_DESC_ENDPOINT     (USB1_DATA_AVAILABLE_EP,       /* bEndpointAddress.*/
++                         0x02,          /* bmAttributes (Bulk).             */
++                         0x0040,        /* wMaxPacketSize.                  */
++                         0x00),         /* bInterval.                       */
++  /* Endpoint 1 Descriptor.*/
++  USB_DESC_ENDPOINT     (USB1_DATA_REQUEST_EP|0x80,    /* bEndpointAddress.*/
++                         0x02,          /* bmAttributes (Bulk).             */
++                         0x0040,        /* wMaxPacketSize.                  */
++                         0x00)          /* bInterval.                       */
++};
++
++/*
++ * Configuration Descriptor wrapper.
++ */
++static const USBDescriptor vcom_configuration_descriptor = {
++  sizeof vcom_configuration_descriptor_data,
++  vcom_configuration_descriptor_data
++};
++
++/*
++ * U.S. English language identifier.
++ */
++static const uint8_t vcom_string0[] = {
++  USB_DESC_BYTE(4),                     /* bLength.                         */
++  USB_DESC_BYTE(USB_DESCRIPTOR_STRING), /* bDescriptorType.                 */
++  USB_DESC_WORD(0x0409)                 /* wLANGID (U.S. English).          */
++};
++
++/*
++ * Vendor string.
++ */
++static const uint8_t vcom_string1[] = {
++  USB_DESC_BYTE(38),                    /* bLength.                         */
++  USB_DESC_BYTE(USB_DESCRIPTOR_STRING), /* bDescriptorType.                 */
++  'S', 0, 'T', 0, 'M', 0, 'i', 0, 'c', 0, 'r', 0, 'o', 0, 'e', 0,
++  'l', 0, 'e', 0, 'c', 0, 't', 0, 'r', 0, 'o', 0, 'n', 0, 'i', 0,
++  'c', 0, 's', 0
++};
++
++/*
++ * Device Description string.
++ */
++static const uint8_t vcom_string2[] = {
++  USB_DESC_BYTE(56),                    /* bLength.                         */
++  USB_DESC_BYTE(USB_DESCRIPTOR_STRING), /* bDescriptorType.                 */
++  'C', 0, 'h', 0, 'i', 0, 'b', 0, 'i', 0, 'O', 0, 'S', 0, '/', 0,
++  'R', 0, 'T', 0, ' ', 0, 'V', 0, 'i', 0, 'r', 0, 't', 0, 'u', 0,
++  'a', 0, 'l', 0, ' ', 0, 'C', 0, 'O', 0, 'M', 0, ' ', 0, 'P', 0,
++  'o', 0, 'r', 0, 't', 0
++};
++
++/*
++ * Serial Number string.
++ */
++static const uint8_t vcom_string3[] = {
++  USB_DESC_BYTE(8),                     /* bLength.                         */
++  USB_DESC_BYTE(USB_DESCRIPTOR_STRING), /* bDescriptorType.                 */
++  '0' + CH_KERNEL_MAJOR, 0,
++  '0' + CH_KERNEL_MINOR, 0,
++  '0' + CH_KERNEL_PATCH, 0
++};
++
++/*
++ * Strings wrappers array.
++ */
++static const USBDescriptor vcom_strings[] = {
++  {sizeof vcom_string0, vcom_string0},
++  {sizeof vcom_string1, vcom_string1},
++  {sizeof vcom_string2, vcom_string2},
++  {sizeof vcom_string3, vcom_string3}
++};
++
++/*
++ * Handles the GET_DESCRIPTOR callback. All required descriptors must be
++ * handled here.
++ */
++static const USBDescriptor *get_descriptor(USBDriver *usbp,
++                                           uint8_t dtype,
++                                           uint8_t dindex,
++                                           uint16_t lang) {
++
++  (void)usbp;
++  (void)lang;
++  switch (dtype) {
++  case USB_DESCRIPTOR_DEVICE:
++    return &vcom_device_descriptor;
++  case USB_DESCRIPTOR_CONFIGURATION:
++    return &vcom_configuration_descriptor;
++  case USB_DESCRIPTOR_STRING:
++    if (dindex < 4)
++      return &vcom_strings[dindex];
++  }
++  return NULL;
++}
++
++/**
++ * @brief   IN EP1 state.
++ */
++static USBInEndpointState ep1instate;
++
++/**
++ * @brief   OUT EP1 state.
++ */
++static USBOutEndpointState ep1outstate;
++
++/**
++ * @brief   EP1 initialization structure (both IN and OUT).
++ */
++static const USBEndpointConfig ep1config = {
++  USB_EP_MODE_TYPE_BULK,
++  NULL,
++  sduDataTransmitted,
++  sduDataReceived,
++  0x0040,
++  0x0040,
++  &ep1instate,
++  &ep1outstate,
++  2,
++  NULL
++};
++
++/**
++ * @brief   IN EP2 state.
++ */
++static USBInEndpointState ep2instate;
++
++/**
++ * @brief   EP2 initialization structure (IN only).
++ */
++static const USBEndpointConfig ep2config = {
++  USB_EP_MODE_TYPE_INTR,
++  NULL,
++  sduInterruptTransmitted,
++  NULL,
++  0x0010,
++  0x0000,
++  &ep2instate,
++  NULL,
++  1,
++  NULL
++};
++
++/*
++ * Handles the USB driver global events.
++ */
++static void usb_event(USBDriver *usbp, usbevent_t event) {
++  extern SerialUSBDriver PORTAB_SDU1;
++
++  switch (event) {
++  case USB_EVENT_ADDRESS:
++    return;
++  case USB_EVENT_CONFIGURED:
++    chSysLockFromISR();
++
++    /* Enables the endpoints specified into the configuration.
++       Note, this callback is invoked from an ISR so I-Class functions
++       must be used.*/
++    usbInitEndpointI(usbp, USB1_DATA_REQUEST_EP, &ep1config);
++    usbInitEndpointI(usbp, USB1_INTERRUPT_REQUEST_EP, &ep2config);
++
++    /* Resetting the state of the CDC subsystem.*/
++    sduConfigureHookI(&PORTAB_SDU1);
++
++    chSysUnlockFromISR();
++    return;
++  case USB_EVENT_RESET:
++    /* Falls into.*/
++  case USB_EVENT_UNCONFIGURED:
++    /* Falls into.*/
++  case USB_EVENT_SUSPEND:
++    chSysLockFromISR();
++
++    /* Disconnection event on suspend.*/
++    sduSuspendHookI(&PORTAB_SDU1);
++
++    chSysUnlockFromISR();
++    return;
++  case USB_EVENT_WAKEUP:
++    chSysLockFromISR();
++
++    /* Connection event on wakeup.*/
++    sduWakeupHookI(&PORTAB_SDU1);
++
++    chSysUnlockFromISR();
++    return;
++  case USB_EVENT_STALLED:
++    return;
++  }
++  return;
++}
++
++/*
++ * Handles the USB driver global events.
++ */
++static void sof_handler(USBDriver *usbp) {
++
++  (void)usbp;
++
++  osalSysLockFromISR();
++  sduSOFHookI(&PORTAB_SDU1);
++  osalSysUnlockFromISR();
++}
++
++/*
++ * USB driver configuration.
++ */
++const USBConfig usbcfg = {
++  usb_event,
++  get_descriptor,
++  sduRequestsHook,
++  sof_handler
++};
++
++/*
++ * Serial over USB driver configuration.
++ */
++const SerialUSBConfig serusbcfg = {
++  &PORTAB_USB1,
++  USB1_DATA_REQUEST_EP,
++  USB1_DATA_AVAILABLE_EP,
++  USB1_INTERRUPT_REQUEST_EP
++};
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.h b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.h
+new file mode 100644
+index 0000000..390920f
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/cfg/usbcfg.h
+@@ -0,0 +1,26 @@
++/*
++    ChibiOS - Copyright (C) 2006-2026 Giovanni Di Sirio.
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++#ifndef USBCFG_H
++#define USBCFG_H
++
++extern const USBConfig usbcfg;
++extern SerialUSBConfig serusbcfg;
++extern SerialUSBDriver PORTAB_SDU1;
++
++#endif  /* USBCFG_H */
++
++/** @} */
+diff --git a/demos/AT32/RT-AT32F435-GHF435AIO/main.c b/demos/AT32/RT-AT32F435-GHF435AIO/main.c
+new file mode 100644
+index 0000000..4a32ffa
+--- /dev/null
++++ b/demos/AT32/RT-AT32F435-GHF435AIO/main.c
+@@ -0,0 +1,1000 @@
++/*
++    ChibiOS - Copyright (C) 2006..2018 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++/*
++ * JHEMCU GHF435AIO (AT32F435CGU7) bench test for the ChibiOS AT32 port.
++ * Pin map from Betaflight's config for this board (configs/JHEF/JHEF435).
++ *
++ * Connect with any serial terminal to the board's USB port (it enumerates
++ * as a USB CDC serial port). UART1 belongs to the built-in ELRS receiver,
++ * so the shell is on USB only.
++ *
++ * The motor outputs to the on-board AM32 ESC are held low: this firmware
++ * never sends them pulses. Test motors later with ArduPilot's motor test.
++ *
++ * Commands:
++ *   clocks   core voltage, flash divider, PLL and bus clocks
++ *   timing   system timer vs CPU cycle counter (32-bit timer check)
++ *   imu      identify the SPI1 IMU (ICM-42688-P expected)
++ *   baro     scan I2C2 (PH2/PH3) and identify barometer/compass
++ *   osd      AT7456E register read-back on SPI2
++ *   flash    blackbox flash JEDEC id on SPI3 (W25Q128: EF 40 18)
++ *   adc      battery voltage and current (Betaflight default scales)
++ *   rcin [baud]        CRSF frames from the built-in ELRS receiver (UART1)
++ *   gps [baud]         GPS data on UART3 with TX/RX swapped (pads TX3/RX3)
++ *   pins     which free pins see a signal
++ *   led / beep         LED status, short beep
++ *   test [rt|oslib]    ChibiOS RT and OSLIB test suites
++ *   latency  how late a 100 us sleep wakes (RT tests 5.1/6.1)
++ *   sram     option byte SRAM size, heap
++ *   ramtest  write/read test of all free RAM
++ *   crash    report of the last halt/fault/stall (also shown at startup)
++ */
++
++#include <stdarg.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "ch.h"
++#include "hal.h"
++
++#include "shell.h"
++#include "chprintf.h"
++#include "usbcfg.h"
++
++extern SerialUSBDriver SDU1;
++#include "rt_test_root.h"
++#include "oslib_test_root.h"
++
++/*===========================================================================*/
++/* SPI devices.                                                              */
++/*===========================================================================*/
++
++/* PCLK2/PCLK1 = 144MHz. BR=/256 -> 562kHz, slow enough for any IMU,
++   flash or OSD register access.*/
++#define SPI_BR_DIV256   (SPI_CR1_BR_2 | SPI_CR1_BR_1 | SPI_CR1_BR_0)
++
++static const SPIConfig spi_imu = {
++  .circular = false, .end_cb = NULL, .ssline = LINE_IMU_CS,
++  .cr1 = SPI_BR_DIV256 | SPI_CR1_CPOL | SPI_CR1_CPHA, .cr2 = 0
++};
++
++static const SPIConfig spi_flash = {
++  .circular = false, .end_cb = NULL, .ssline = LINE_FLASH_CS,
++  .cr1 = SPI_BR_DIV256, .cr2 = 0
++};
++
++static const SPIConfig spi_osd = {
++  .circular = false, .end_cb = NULL, .ssline = LINE_OSD_CS,
++  .cr1 = SPI_BR_DIV256, .cr2 = 0
++};
++
++static uint8_t spitx[8] __attribute__((aligned(4)));
++static uint8_t spirx[8] __attribute__((aligned(4)));
++
++static void spi_xfer(SPIDriver *spip, const SPIConfig *cfg, size_t n) {
++
++  spiAcquireBus(spip);
++  spiStart(spip, cfg);
++  spiSelect(spip);
++  spiExchange(spip, n, spitx, spirx);
++  spiUnselect(spip);
++  spiReleaseBus(spip);
++}
++
++/* Register read: addr | 0x80, then 'dummy' extra bytes before the data.*/
++static uint8_t spi_reg_read(SPIDriver *spip, const SPIConfig *cfg,
++                            uint8_t reg, unsigned dummy) {
++
++  memset(spitx, 0xFF, sizeof(spitx));
++  spitx[0] = reg | 0x80U;
++  spi_xfer(spip, cfg, 2U + dummy);
++  return spirx[1U + dummy];
++}
++
++static void spi_reg_write(SPIDriver *spip, const SPIConfig *cfg,
++                          uint8_t reg, uint8_t val) {
++
++  spitx[0] = reg & 0x7FU;
++  spitx[1] = val;
++  spi_xfer(spip, cfg, 2);
++}
++
++/*===========================================================================*/
++/* I2C2 (barometer, external compass).                                       */
++/*===========================================================================*/
++
++/* I2C2 kernel clock = PCLK1 = 144MHz. 400kHz timing, see the generic FC
++   demo for the derivation; DIVL=8 -> presc 9 (16MHz).*/
++static const I2CConfig i2ccfg = { 0x80620D14U, 0, 0 };
++
++static msg_t i2c_reg_read(i2caddr_t addr, uint8_t reg, uint8_t *val) {
++  msg_t m;
++
++  i2cAcquireBus(&I2CD2);
++  m = i2cMasterTransmitTimeout(&I2CD2, addr, &reg, 1, val, 1, TIME_MS2I(10));
++  if (m == MSG_TIMEOUT) {
++    i2cStop(&I2CD2);
++    i2cStart(&I2CD2, &i2ccfg);
++  }
++  i2cReleaseBus(&I2CD2);
++  return m;
++}
++
++/*===========================================================================*/
++/* ADC (PA0 = VBAT on IN0, PA1 = current on IN1).                            */
++/*===========================================================================*/
++
++#define ADC_NUM_CH      2
++#define ADC_DEPTH       16
++static adcsample_t adcbuf[ADC_NUM_CH * ADC_DEPTH];
++
++static const ADCConversionGroup adcgrp = {
++  .circular = false, .num_channels = ADC_NUM_CH,
++  .end_cb = NULL, .error_cb = NULL,
++  .cr1 = 0, .cr2 = ADC_CR2_SWSTART,
++  .smpr1 = 0,
++  .smpr2 = ADC_SMPR2_SMP_AN0(ADC_SAMPLE_480) | ADC_SMPR2_SMP_AN1(ADC_SAMPLE_480),
++  .htr = 0, .ltr = 0, .sqr1 = 0, .sqr2 = 0,
++  .sqr3 = ADC_SQR3_SQ1_N(ADC_CHANNEL_IN0) | ADC_SQR3_SQ2_N(ADC_CHANNEL_IN1)
++};
++
++/* Betaflight defaults (JHEF435 sets none): vbat_scale 110 (x11.0
++   divider), ibata_scale 400 (40.0 mV per amp).*/
++#define VBAT_DIVIDER_X100       1100U
++#define CURR_MV_PER_A_X10       400U
++
++/*===========================================================================*/
++/* Outputs.                                                                  */
++/*===========================================================================*/
++
++/* Motor outputs (PB6, PB7, PA3, PA2) are plain GPIO outputs held low, and
++   the LED pad (PB1) is idle: see board.h.*/
++
++/*===========================================================================*/
++/* Shell commands.                                                           */
++/*===========================================================================*/
++
++#define NL SHELL_NEWLINE_STR
++
++static void cmd_clocks(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++
++  chprintf(chp, "SYSCLK %lu HCLK %lu PCLK1 %lu PCLK2 %lu USB %lu" NL,
++           (unsigned long)STM32_SYSCLK, (unsigned long)STM32_HCLK,
++           (unsigned long)STM32_PCLK1, (unsigned long)STM32_PCLK2,
++           (unsigned long)STM32_PLL48CLK);
++  chprintf(chp, "PWR_LDOOV  0x%lx  (expect 1 = 1.3V)" NL,
++           (unsigned long)(PWR->LDOOV & 7U));
++  chprintf(chp, "FLASH_DIVR 0x%lx  (expect fdiv 1 = /3)" NL,
++           (unsigned long)FLASH1->DIVR);
++  chprintf(chp, "PLLCFGR 0x%08lx (expect 0x00422401)  CFGR 0x%08lx" NL,
++           (unsigned long)RCC->PLLCFGR, (unsigned long)RCC->CFGR);
++  chprintf(chp, "ST timer TIM5 CR1 0x%04lx (bit 10 PMEN = 1)  ARR 0x%08lx" NL,
++           (unsigned long)STM32_ST_TIM->CR1, (unsigned long)STM32_ST_TIM->ARR);
++}
++
++static void cmd_timing(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++
++  /* 70ms crosses the 65.5ms wrap a 16-bit timer would have.*/
++  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
++  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
++  uint32_t c0 = DWT->CYCCNT;
++  systime_t t0 = chVTGetSystemTimeX();
++  chThdSleepMilliseconds(70);
++  uint32_t c1 = DWT->CYCCNT;
++  systime_t t1 = chVTGetSystemTimeX();
++  uint32_t us_cyc = (c1 - c0) / (STM32_HCLK / 1000000U);
++  uint32_t us_st  = (uint32_t)chTimeDiffX(t0, t1);
++  chprintf(chp, "sleep(70ms): system time %lu us, CPU cycles %lu us -> %s" NL,
++           (unsigned long)us_st, (unsigned long)us_cyc,
++           (labs((long)us_st - (long)us_cyc) < 200) ? "OK" : "MISMATCH");
++}
++
++static void cmd_imu(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++
++  uint8_t inv = spi_reg_read(&SPID1, &spi_imu, 0x75U, 0);
++  uint8_t lsm = spi_reg_read(&SPID1, &spi_imu, 0x0FU, 0);
++  (void)spi_reg_read(&SPID1, &spi_imu, 0x7FU, 0);   /* BMI270: switch to SPI. */
++  uint8_t bmi = spi_reg_read(&SPID1, &spi_imu, 0x00U, 1);
++  const char *id = "unknown (check wiring / CS)";
++
++  switch (inv) {
++  case 0x47: id = "ICM-42688-P"; break;
++  case 0x42: id = "ICM-42605"; break;
++  case 0x6F: id = "ICM-42670-P"; break;
++  case 0x70: id = "MPU-6500"; break;
++  case 0x68: id = "MPU-6000"; break;
++  case 0x12: id = "ICM-20602"; break;
++  default:
++    if (bmi == 0x24U) id = "BMI270";
++    else if (lsm == 0x6CU) id = "LSM6DSO";
++    else if (lsm == 0x6BU) id = "LSM6DSR";
++    else if (lsm == 0x6AU) id = "LSM6DSL";
++    break;
++  }
++  chprintf(chp, "SPI1 IMU: reg75=0x%02x reg0F=0x%02x BMI id=0x%02x -> %s" NL,
++           inv, lsm, bmi, id);
++}
++
++static void cmd_baro(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++  unsigned found = 0;
++
++  for (i2caddr_t a = 0x08; a < 0x78; a++) {
++    uint8_t v;
++    if (i2c_reg_read(a, 0x00, &v) != MSG_OK) {
++      continue;
++    }
++    found++;
++    const char *what = "";
++    uint8_t id;
++    if ((a == 0x76 || a == 0x77)) {
++      if (i2c_reg_read(a, 0xD0, &id) == MSG_OK && id == 0x58) what = "BMP280";
++      else if (i2c_reg_read(a, 0xD0, &id) == MSG_OK && id == 0x60) what = "BME280";
++      else if (i2c_reg_read(a, 0x0D, &id) == MSG_OK && id == 0x10) what = "DPS310 or SPL06";
++      else if (i2c_reg_read(a, 0x00, &id) == MSG_OK && id == 0x50) what = "BMP388";
++    }
++    else if (a == 0x1E) what = "compass (HMC5883/LIS3MDL)";
++    else if (a == 0x0C || a == 0x0D) what = "compass (QMC5883/AK09916)";
++    chprintf(chp, "  I2C2 0x%02x %s" NL, a, what);
++  }
++  chprintf(chp, "I2C2: %u device(s)" NL, found);
++}
++
++static void cmd_osd(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++
++  /* HOS (0x02 write, 0x82 read) resets to 0x20 on MAX7456/AT7456E.*/
++  uint8_t hos0 = spi_reg_read(&SPID2, &spi_osd, 0x02U, 0);
++  spi_reg_write(&SPID2, &spi_osd, 0x02U, 0x25U);
++  uint8_t hos1 = spi_reg_read(&SPID2, &spi_osd, 0x02U, 0);
++  spi_reg_write(&SPID2, &spi_osd, 0x02U, hos0);
++  uint8_t stat = spi_reg_read(&SPID2, &spi_osd, 0x20U, 0);
++  chprintf(chp, "OSD: HOS 0x%02x, wrote 0x25 read 0x%02x, STAT 0x%02x -> %s" NL,
++           hos0, hos1, stat, hos1 == 0x25U ? "OK" : "no response");
++}
++
++static void cmd_flash(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++
++  memset(spitx, 0x00, sizeof(spitx));
++  spitx[0] = 0x9F;
++  spi_xfer(&SPID3, &spi_flash, 5);
++  chprintf(chp, "SPI3 flash JEDEC: %02x %02x %02x %02x"
++           " (NOR: bytes 1-3, W25Q128JV = EF 40 18)" NL,
++           spirx[1], spirx[2], spirx[3], spirx[4]);
++}
++
++static void cmd_adc(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++  uint32_t acc[ADC_NUM_CH] = {0};
++
++  if (adcConvert(&ADCD1, &adcgrp, adcbuf, ADC_DEPTH) != MSG_OK) {
++    chprintf(chp, "ADC conversion failed" NL);
++    return;
++  }
++  for (unsigned i = 0; i < ADC_DEPTH; i++) {
++    for (unsigned c = 0; c < ADC_NUM_CH; c++) {
++      acc[c] += adcbuf[i * ADC_NUM_CH + c];
++    }
++  }
++  uint32_t mv0 = (acc[0] / ADC_DEPTH) * 3300U / 4095U;
++  uint32_t mv1 = (acc[1] / ADC_DEPTH) * 3300U / 4095U;
++  uint32_t vbat_mv = mv0 * VBAT_DIVIDER_X100 / 100U;
++  uint32_t curr_ma = mv1 * 10000U / CURR_MV_PER_A_X10;
++  chprintf(chp, "VBAT pin %lu mV -> battery %lu.%02lu V" NL,
++           (unsigned long)mv0, (unsigned long)(vbat_mv / 1000U),
++           (unsigned long)((vbat_mv % 1000U) / 10U));
++  chprintf(chp, "CURR pin %lu mV -> %lu.%02lu A" NL,
++           (unsigned long)mv1, (unsigned long)(curr_ma / 1000U),
++           (unsigned long)((curr_ma % 1000U) / 10U));
++}
++
++/* Which UART RX/TX a pin can serve on this board, for the reports below.*/
++static const char *pin_role(char port, unsigned pin) {
++  static const struct { char port; uint8_t pin; const char *role; } roles[] = {
++    {'A', 10, "UART1 RX (ELRS receiver TX)"}, {'A', 9, "UART1 TX"},
++    {'B', 11, "UART3, pad TX3"}, {'B', 10, "UART3, pad RX3"},
++    {'B', 0, "UART2 RX (RX2/SBUS pads)"}, {'A', 8, "UART2 TX"},
++    {'B', 8, "UART5 RX"}, {'B', 9, "UART5 TX"},
++    {'B', 1, "LED pad"}, {'C', 14, "IMU interrupt"},
++  };
++  for (unsigned i = 0; i < sizeof(roles) / sizeof(roles[0]); i++) {
++    if (roles[i].port == port && roles[i].pin == pin) {
++      return roles[i].role;
++    }
++  }
++  return "";
++}
++
++/*
++ * Watches the input level of every pin not driven by this firmware for
++ * 500ms and reports the ones that toggle. Works whatever the pin's mode,
++ * so it shows where a receiver's signal arrives without using a UART.
++ */
++static void cmd_pins(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++  /* Skip pins this firmware drives or that carry USB/SWD/SPI/I2C traffic.*/
++  const uint16_t skip_a = (1U << 2) | (1U << 3) | (1U << 4) | (1U << 5) |
++                          (1U << 6) | (1U << 7) | (1U << 11) | (1U << 12) |
++                          (1U << 13) | (1U << 14) | (1U << 15);
++  const uint16_t skip_b = (1U << 3) | (1U << 4) | (1U << 5) | (1U << 6) |
++                          (1U << 7) | (1U << 12) | (1U << 13) | (1U << 14) |
++                          (1U << 15);
++  static uint32_t edges_a[16], edges_b[16];
++  memset(edges_a, 0, sizeof(edges_a));
++  memset(edges_b, 0, sizeof(edges_b));
++
++  chprintf(chp, "watching pins for 0.5 s..." NL);
++  chThdSleepMilliseconds(20);
++  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
++  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
++  uint16_t pa = (uint16_t)GPIOA->IDR, pb = (uint16_t)GPIOB->IDR;
++  const uint16_t pa0 = pa, pb0 = pb;
++  const uint32_t t0 = DWT->CYCCNT;
++  while ((DWT->CYCCNT - t0) < STM32_HCLK / 2U) {
++    uint16_t na = (uint16_t)GPIOA->IDR, nb = (uint16_t)GPIOB->IDR;
++    uint16_t ca = (uint16_t)((na ^ pa) & ~skip_a);
++    uint16_t cb = (uint16_t)((nb ^ pb) & ~skip_b);
++    if (ca | cb) {
++      for (unsigned i = 0; i < 16; i++) {
++        if (ca & (1U << i)) edges_a[i]++;
++        if (cb & (1U << i)) edges_b[i]++;
++      }
++    }
++    pa = na;
++    pb = nb;
++  }
++  unsigned active = 0;
++  for (unsigned i = 0; i < 16; i++) {
++    if (edges_a[i]) {
++      chprintf(chp, "  PA%-2u %7lu edges  %s" NL, i, (unsigned long)edges_a[i], pin_role('A', i));
++      active++;
++    }
++    if (edges_b[i]) {
++      chprintf(chp, "  PB%-2u %7lu edges  %s" NL, i, (unsigned long)edges_b[i], pin_role('B', i));
++      active++;
++    }
++  }
++  if (active == 0) {
++    chprintf(chp, "  no pin toggled: no signal reaches the MCU" NL);
++  }
++  chprintf(chp, "idle levels: PA10 (UART1 RX, ELRS) %s, PB11 (pad TX3) %s, PB10 (pad RX3) %s" NL,
++           (pa0 & (1U << 10)) ? "high" : "LOW", (pb0 & (1U << 11)) ? "high" : "LOW",
++           (pb0 & (1U << 10)) ? "high" : "LOW");
++  (void)pa0;
++}
++
++/*
++ * Listens on a UART for 1 s and reports bytes and protocol sync bytes.
++ * cr2 can carry the AT32 TX/RX swap bit (TRPSWAP, CTRL2 bit 15).
++ */
++#define AT32_USART_CTRL2_TRPSWAP  (1U << 15)
++
++static void uart_listen(BaseSequentialStream *chp, SerialDriver *sdp,
++                        const char *name, uint32_t baud, uint32_t cr2,
++                        bool gps) {
++  /* Must outlive this function: the driver keeps a pointer to its config
++     and calls config->irq_cb from every interrupt (ArduPilot ChibiOS).*/
++  static SerialConfig sc;
++  memset(&sc, 0, sizeof(sc));
++  sc.speed = baud;
++  sc.cr2 = cr2;
++  uint32_t bytes = 0, sync = 0, nmea = 0, ubx = 0;
++  uint8_t first[16];
++  int prev = -1;
++  event_listener_t el;
++
++  chprintf(chp, "listening on %s at %lu baud for 1 s..." NL, name,
++           (unsigned long)baud);
++  chThdSleepMilliseconds(20);               /* Let the line reach the host. */
++
++  sdStop(sdp);
++  sdStart(sdp, &sc);
++  chEvtRegisterMaskWithFlags(chnGetEventSource(sdp), &el, EVENT_MASK(1),
++                             SD_FRAMING_ERROR | SD_OVERRUN_ERROR |
++                             SD_NOISE_ERROR | SD_PARITY_ERROR | SD_BREAK_DETECTED);
++  (void)chEvtGetAndClearFlags(&el);
++  eventflags_t errs = 0;
++  uint32_t err_events = 0;
++
++  systime_t start = chVTGetSystemTimeX();
++  while (chVTTimeElapsedSinceX(start) < TIME_MS2I(1000)) {
++    msg_t c = sdGetTimeout(sdp, TIME_MS2I(10));
++    if (c >= 0) {
++      if (bytes < sizeof(first)) {
++        first[bytes] = (uint8_t)c;
++      }
++      bytes++;
++      if (c == 0xC8 || c == 0xEE || c == 0xEA) {
++        sync++;
++      }
++      if (c == '$') {
++        nmea++;
++      }
++      if (prev == 0xB5 && c == 0x62) {
++        ubx++;
++      }
++      prev = (int)c;
++    }
++    eventflags_t f = chEvtGetAndClearFlags(&el);
++    if (f) {
++      errs |= f;
++      err_events++;
++    }
++  }
++  chEvtUnregister(chnGetEventSource(sdp), &el);
++  sdStop(sdp);                              /* No interrupts after return.  */
++
++  if (gps) {
++    chprintf(chp, "%s @%lu: %lu bytes/s, %lu NMEA '$', %lu UBX headers -> %s" NL,
++             name, (unsigned long)baud, (unsigned long)bytes,
++             (unsigned long)nmea, (unsigned long)ubx,
++             bytes == 0 ? "nothing received" :
++             ((nmea > 2 || ubx > 2) ? "GPS data seen" : "data, but no GPS sentences at this baud"));
++  }
++  else {
++    chprintf(chp, "%s @%lu: %lu bytes/s, %lu CRSF sync bytes -> %s" NL,
++             name, (unsigned long)baud, (unsigned long)bytes, (unsigned long)sync,
++             bytes == 0 ? "nothing received" :
++             (sync > 10 ? "CRSF/ELRS frames seen" : "data, but not CRSF at this baud"));
++  }
++  if (bytes) {
++    chprintf(chp, "first bytes:");
++    for (unsigned i = 0; i < bytes && i < sizeof(first); i++) {
++      chprintf(chp, " %02x", first[i]);
++    }
++    chprintf(chp, NL);
++  }
++  if (errs) {
++    chprintf(chp, "line errors in %lu checks:%s%s%s%s%s" NL, (unsigned long)err_events,
++             (errs & SD_FRAMING_ERROR) ? " framing" : "",
++             (errs & SD_OVERRUN_ERROR) ? " overrun" : "",
++             (errs & SD_NOISE_ERROR) ? " noise" : "",
++             (errs & SD_PARITY_ERROR) ? " parity" : "",
++             (errs & SD_BREAK_DETECTED) ? " break" : "");
++    chprintf(chp, "(framing errors usually mean wrong baud or an inverted signal)" NL);
++  }
++}
++
++/* Decimal number parser (keeps newlib's strtol, and the abort and unwind
++   code it pulls in, out of the image).*/
++static uint32_t parse_u32(const char *p) {
++  uint32_t v = 0;
++
++  while (*p >= '0' && *p <= '9') {
++    v = v * 10U + (uint32_t)(*p++ - '0');
++  }
++  return v;
++}
++
++static void cmd_rcin(BaseSequentialStream *chp, int argc, char *argv[]) {
++  uint32_t baud = (argc > 0) ? parse_u32(argv[0]) : 420000U;
++  (void)argv;
++  uart_listen(chp, &SD1, "UART1 (built-in ELRS, RX PA10)", baud, 0, false);
++}
++
++static void cmd_gps(BaseSequentialStream *chp, int argc, char *argv[]) {
++  if (argc > 0) {
++    uart_listen(chp, &SD3, "UART3 swapped (GPS TX on pad TX3)",
++                parse_u32(argv[0]), AT32_USART_CTRL2_TRPSWAP, true);
++    return;
++  }
++  /* Common GPS rates, swap on: the pads only work as labelled with it.*/
++  static const uint32_t rates[] = {9600U, 38400U, 57600U, 115200U, 230400U};
++  for (unsigned i = 0; i < sizeof(rates) / sizeof(rates[0]); i++) {
++    uart_listen(chp, &SD3, "UART3 swapped (GPS TX on pad TX3)", rates[i],
++                AT32_USART_CTRL2_TRPSWAP, true);
++  }
++}
++
++static void cmd_led(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++
++  chprintf(chp, "this board has one LED the firmware drives: blue (PC13),"
++           " blinking twice a second. The red LED is 3.3V power, the"
++           " orange one belongs to the ELRS receiver." NL);
++}
++
++static void cmd_beep(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++
++  palSetLine(LINE_BEEPER);
++  chThdSleepMilliseconds(150);
++  palClearLine(LINE_BEEPER);
++  chprintf(chp, "beep" NL);
++}
++
++
++/*===========================================================================*/
++/* Crash and stall diagnostics.                                              */
++/*===========================================================================*/
++
++/* A halt (failed assert, stack overflow) or a CPU fault stops the board
++   with interrupts off, so nothing buffered for USB is ever sent. Instead
++   the reason is saved in RAM that survives a reset, the board resets, and
++   the report is printed when the shell starts again (also: "crash").*/
++
++#define CRASH_MAGIC     0x4352534BU
++#define CRASH_HALT      1U
++#define CRASH_FAULT     2U
++#define CRASH_STALL     3U
++
++typedef struct {
++  uint32_t  magic;
++  uint32_t  kind;
++  char      reason[40];
++  char      thread[20];
++  char      testcase[64];
++  uint32_t  step;
++  uint32_t  exc, pc, lr, psr, cfsr, hfsr, bfar, mmfar;
++} crash_t;
++
++/* .ram0 is NOLOAD and not cleared at startup.*/
++static crash_t crash __attribute__((section(".ram0")));
++static crash_t crash_last;
++static bool crash_have_last;
++
++/* Test progress, updated by the tee stream below.*/
++static char test_case_now[64];
++static volatile bool test_running;
++static volatile uint32_t test_bytes;
++
++static void copy_str(char *dst, const char *src, size_t n) {
++  size_t i = 0;
++
++  if (src != NULL) {
++    while (i + 1U < n && src[i] != '\0') {
++      dst[i] = src[i];
++      i++;
++    }
++  }
++  dst[i] = '\0';
++}
++
++static void crash_begin(uint32_t kind, const char *reason) {
++  thread_t *tp = chThdGetSelfX();
++
++  memset(&crash, 0, sizeof(crash));
++  crash.kind = kind;
++  copy_str(crash.reason, reason, sizeof(crash.reason));
++  copy_str(crash.thread, (tp != NULL) ? tp->name : "?", sizeof(crash.thread));
++  if (test_running) {
++    copy_str(crash.testcase, test_case_now, sizeof(crash.testcase));
++    crash.step = chtest.current_step;
++  }
++}
++
++static void crash_reset(void) {
++  crash.magic = CRASH_MAGIC;
++  __DSB();
++  NVIC_SystemReset();
++}
++
++/* Called from CH_CFG_SYSTEM_HALT_HOOK (chconf.h), interrupts disabled.*/
++void demo_halt_hook(const char *reason) {
++  crash_begin(CRASH_HALT, reason);
++  crash_reset();
++}
++
++/* sp is the exception frame: r0 r1 r2 r3 r12 lr pc psr.*/
++__attribute__((used, noinline)) void demo_fault_record(uint32_t *sp, uint32_t ipsr);
++__attribute__((used, noinline)) void demo_fault_record(uint32_t *sp, uint32_t ipsr) {
++  crash_begin(CRASH_FAULT, "CPU fault");
++  crash.exc   = ipsr & 0x1FFU;
++  crash.lr    = sp[5];
++  crash.pc    = sp[6];
++  crash.psr   = sp[7];
++  crash.cfsr  = SCB->CFSR;
++  crash.hfsr  = SCB->HFSR;
++  crash.bfar  = SCB->BFAR;
++  crash.mmfar = SCB->MMFAR;
++  crash_reset();
++}
++
++#define FAULT_ENTRY(name)                                                   \
++  __attribute__((naked)) void name(void) {                                  \
++    __asm volatile ("tst   lr, #4      \n"                                  \
++                    "ite   eq          \n"                                  \
++                    "mrseq r0, msp     \n"                                  \
++                    "mrsne r0, psp     \n"                                  \
++                    "mrs   r1, ipsr    \n"                                  \
++                    "b     demo_fault_record \n");                          \
++  }
++
++FAULT_ENTRY(HardFault_Handler)
++FAULT_ENTRY(MemManage_Handler)
++FAULT_ENTRY(BusFault_Handler)
++FAULT_ENTRY(UsageFault_Handler)
++
++/* Takes the record left by the previous run, if any.*/
++static void crash_collect(void) {
++  if (crash.magic == CRASH_MAGIC) {
++    crash_last = crash;
++    crash_have_last = true;
++  }
++  crash.magic = 0;
++}
++
++static void crash_print(BaseSequentialStream *chp) {
++  static const char *const kinds[] = {"?", "HALT", "CPU FAULT", "STALL"};
++  const crash_t *c = &crash_last;
++
++  if (!crash_have_last) {
++    chprintf(chp, "no crash recorded since power-up" NL);
++    return;
++  }
++  chprintf(chp, NL "*** The board reset itself after a %s: %s" NL,
++           kinds[c->kind <= 3U ? c->kind : 0U], c->reason);
++  chprintf(chp, "*** thread: %s" NL, c->thread);
++  if (c->testcase[0] != '\0') {
++    chprintf(chp, "*** during: %s, step %u" NL, c->testcase,
++             (unsigned)c->step);
++  }
++  if (c->kind == CRASH_FAULT) {
++    chprintf(chp, "*** exception %u  PC %08x  LR %08x  PSR %08x" NL,
++             (unsigned)c->exc, c->pc, c->lr, c->psr);
++    chprintf(chp, "*** CFSR %08x  HFSR %08x  BFAR %08x  MMFAR %08x" NL,
++             c->cfsr, c->hfsr, c->bfar, c->mmfar);
++  }
++  chprintf(chp, "*** please send these lines" NL NL);
++}
++
++static void cmd_crash(BaseSequentialStream *chp, int argc, char *argv[]) {
++  (void)argc; (void)argv;
++  crash_print(chp);
++}
++
++/* Shell entry that prints the last crash report before the banner.*/
++static THD_FUNCTION(shellWithReport, p) {
++  const ShellConfig *scp = (const ShellConfig *)p;
++
++  if (crash_have_last) {
++    chThdSleepMilliseconds(1000);           /* Let the terminal attach.    */
++    crash_print(scp->sc_channel);
++  }
++  shellThread(p);
++}
++
++/* Tee stream: passes test output through and notes the current test case
++   and that output is still flowing.*/
++typedef struct {
++  const struct BaseSequentialStreamVMT *vmt;
++  BaseSequentialStream *out;
++  char line[64];
++  unsigned pos;
++} tee_stream_t;
++
++static void tee_byte(tee_stream_t *t, uint8_t b) {
++  test_bytes++;
++  if (b == '\r' || b == '\n') {
++    t->line[t->pos] = '\0';
++    if (strncmp(t->line, "--- Test Case", 13) == 0) {
++      copy_str(test_case_now, t->line + 4, sizeof(test_case_now));
++    }
++    t->pos = 0;
++  }
++  else if (t->pos + 1U < sizeof(t->line)) {
++    t->line[t->pos++] = (char)b;
++  }
++}
++
++static size_t tee_write(void *ip, const uint8_t *bp, size_t n) {
++  tee_stream_t *t = (tee_stream_t *)ip;
++
++  for (size_t i = 0; i < n; i++) {
++    tee_byte(t, bp[i]);
++  }
++  return streamWrite(t->out, bp, n);
++}
++
++static size_t tee_read(void *ip, uint8_t *bp, size_t n) {
++  return streamRead(((tee_stream_t *)ip)->out, bp, n);
++}
++
++static msg_t tee_put(void *ip, uint8_t b) {
++  tee_stream_t *t = (tee_stream_t *)ip;
++
++  tee_byte(t, b);
++  return streamPut(t->out, b);
++}
++
++static msg_t tee_get(void *ip) {
++  return streamGet(((tee_stream_t *)ip)->out);
++}
++
++static const struct BaseSequentialStreamVMT tee_vmt = {
++  0, tee_write, tee_read, tee_put, tee_get
++};
++
++/* Non-blocking print to the USB console, safe even when USB is stuck.*/
++static void diag_printf(const char *fmt, ...) {
++  static char buf[160];
++  va_list ap;
++  int n;
++
++  va_start(ap, fmt);
++  n = chvsnprintf(buf, sizeof(buf), fmt, ap);
++  va_end(ap);
++  if (n > (int)sizeof(buf) - 1) {
++    n = (int)sizeof(buf) - 1;
++  }
++  chnWriteTimeout((BaseChannel *)&SDU1, (const uint8_t *)buf, (size_t)n,
++                  TIME_MS2I(50));
++}
++
++static const char *wait_object_name(const void *wp) {
++#if CH_CFG_USE_FACTORY == TRUE
++  if (wp == &ch_factory.mtx) {
++    return " (objects factory mutex)";
++  }
++#endif
++  if (wp == &SDU1.obqueue.waiting) {
++    return " (USB console output: USB not sending)";
++  }
++  if (wp == &SDU1.ibqueue.waiting) {
++    return " (USB console input)";
++  }
++  return "";
++}
++
++static void dump_threads(void) {
++  static const char *const states[] = {CH_STATE_NAMES};
++  thread_t *tp = chRegFirstThread();
++
++  diag_printf(NL "*** test output stopped. during: %s, step %u" NL,
++              test_case_now, (unsigned)chtest.current_step);
++  diag_printf("*** USB state %u (4 = active)" NL,
++              (unsigned)SDU1.config->usbp->state);
++  while (tp != NULL) {
++    const void *wp = tp->u.wtobjp;
++    unsigned st = tp->state;
++
++    diag_printf("***   %-12s prio %3u %-9s wait %08x%s" NL,
++                tp->name != NULL ? tp->name : "-",
++                (unsigned)tp->hdr.pqueue.prio,
++                st < sizeof(states) / sizeof(states[0]) ? states[st] : "?",
++                (uint32_t)wp, st == CH_STATE_CURRENT ? "" :
++                wait_object_name(wp));
++    tp = chRegNextThread(tp);
++  }
++}
++
++/* Watches the test suites: if their output stops for 20 s, dumps every
++   thread to the USB console; after 40 s records a stall and resets.*/
++static THD_WORKING_AREA(waWatch, 1024);
++static THD_FUNCTION(Watch, arg) {
++  uint32_t last = 0, quiet = 0;
++
++  (void)arg;
++  chRegSetThreadName("watch");
++  while (true) {
++    chThdSleepMilliseconds(1000);
++    if (!test_running) {
++      quiet = 0;
++      continue;
++    }
++    if (test_bytes != last) {
++      last = test_bytes;
++      quiet = 0;
++      continue;
++    }
++    quiet++;
++    if (quiet == 20U) {
++      dump_threads();
++    }
++    else if (quiet == 40U) {
++      chSysLock();
++      crash_begin(CRASH_STALL, "test output stopped for 40 s");
++      crash_reset();
++    }
++  }
++}
++
++/* Runs on the shell thread's 4KB stack. The shell's built-in "test" runs
++   the suites in a 512 byte heap thread, which is too small here and is
++   disabled in the Makefile (SHELL_CMD_TEST_ENABLED=FALSE).*/
++static void cmd_test(BaseSequentialStream *chp, int argc, char *argv[]) {
++  bool rt = true, oslib = true;
++
++  if (argc > 0) {
++    rt = strcmp(argv[0], "rt") == 0 || strcmp(argv[0], "all") == 0;
++    oslib = strcmp(argv[0], "oslib") == 0 || strcmp(argv[0], "all") == 0;
++    if (!rt && !oslib) {
++      chprintf(chp, "Usage: test [rt|oslib|all]" NL);
++      return;
++    }
++  }
++  static tee_stream_t tee;
++  tee.vmt = &tee_vmt;
++  tee.out = chp;
++  tee.pos = 0;
++  test_case_now[0] = '\0';
++  test_running = true;
++  if (rt) {
++    test_execute((BaseSequentialStream *)&tee, &rt_test_suite);
++  }
++  if (oslib) {
++    test_execute((BaseSequentialStream *)&tee, &oslib_test_suite);
++  }
++  test_running = false;
++}
++
++/* Measures how late chThdSleep(100 ticks = 100 us) wakes up. RT test
++   cases 5.1 and 6.1 allow less than CH_CFG_ST_TIMEDELTA + 1 ticks.*/
++static void cmd_latency(BaseSequentialStream *chp, int argc, char *argv[]) {
++  static const char *const names[] = {"0", "1", "2", "3", "4-9", "10-99",
++                                      ">=100"};
++  uint32_t hist[7] = {0}, worst = 0, total = 0;
++  const unsigned n = 2000;
++
++  (void)argc; (void)argv;
++  chprintf(chp, "sleeping 100 us %u times, keep the terminal quiet..." NL, n);
++  chThdSleepMilliseconds(200);              /* Let the line go out.        */
++  for (unsigned i = 0; i < n; i++) {
++    systime_t t0 = chVTGetSystemTimeX();
++    chThdSleep(100);
++    uint32_t late = (uint32_t)chTimeDiffX(t0, chVTGetSystemTimeX()) - 100U;
++    unsigned b = late <= 3U ? late : late < 10U ? 4U : late < 100U ? 5U : 6U;
++    hist[b]++;
++    total += late;
++    if (late > worst) {
++      worst = late;
++    }
++  }
++  chprintf(chp, "late by (us):" NL);
++  for (unsigned b = 0; b < 7; b++) {
++    chprintf(chp, "  %-6s %5u" NL, names[b], (unsigned)hist[b]);
++  }
++  chprintf(chp, "average %u.%02u us, worst %u us" NL, (unsigned)(total / n),
++           (unsigned)((total % n) * 100U / n), (unsigned)worst);
++  chprintf(chp, "RT tests 5.1/6.1 fail if any wake is %u us or more late." NL,
++           (unsigned)CH_CFG_ST_TIMEDELTA + 1U);
++}
++
++/* Tests the RAM not yet handed out by the core allocator: writes an
++   address-derived pattern, reads it back, then the inverse. Shows where
++   RAM does not keep what is written and, for aliased RAM, which address
++   the value really came from.*/
++static void cmd_ramtest(BaseSequentialStream *chp, int argc, char *argv[]) {
++  const uint32_t key = 0xA5A5A5A5U;
++  volatile uint32_t *base, *top, *p;
++  uint32_t bad = 0, first = 0, last = 0;
++
++  (void)argc; (void)argv;
++  chSysLock();
++  base = (volatile uint32_t *)MEM_ALIGN_NEXT((uintptr_t)ch_memcore.basemem, 4U);
++  top  = (volatile uint32_t *)MEM_ALIGN_PREV((uintptr_t)ch_memcore.topmem, 4U);
++  chSysUnlock();
++  chprintf(chp, "testing free RAM %08x..%08x (%u KB)" NL, (uint32_t)base,
++           (uint32_t)top, (unsigned)(((uint32_t)top - (uint32_t)base) / 1024U));
++  for (unsigned pass = 0; pass < 2; pass++) {
++    const uint32_t k = pass == 0U ? key : ~key;
++
++    for (p = base; p < top; p++) {
++      *p = (uint32_t)p ^ k;
++    }
++    __DSB();
++    for (p = base; p < top; p++) {
++      uint32_t v = *p;
++
++      if (v != ((uint32_t)p ^ k)) {
++        if (bad < 6U) {
++          chprintf(chp, "  %08x: wrote %08x read %08x", (uint32_t)p,
++                   (uint32_t)p ^ k, v);
++          if (((v ^ k) & 0xFFF00003U) == 0x20000000U) {
++            chprintf(chp, " (value written at %08x: aliased)", v ^ k);
++          }
++          chprintf(chp, NL);
++        }
++        if (bad == 0U) {
++          first = (uint32_t)p;
++        }
++        last = (uint32_t)p;
++        bad++;
++      }
++    }
++  }
++  if (bad == 0U) {
++    chprintf(chp, "RAM OK" NL);
++  }
++  else {
++    chprintf(chp, "%u bad words, from %08x to %08x" NL, (unsigned)bad,
++             first, last);
++  }
++}
++
++/* Option bytes and RAM layout.*/
++static void cmd_mem(BaseSequentialStream *chp, int argc, char *argv[]) {
++  extern uint8_t __heap_base__[], __heap_end__[];
++  static const unsigned sram_kb[8] = {512, 448, 384, 320, 256, 192, 128, 0};
++  const uint16_t eopb0 = *(volatile uint16_t *)0x1FFFC010U;
++
++  (void)argc; (void)argv;
++  chprintf(chp, "EOPB0 %04x -> SRAM %u KB (firmware uses 192 KB)" NL,
++           eopb0, sram_kb[eopb0 & 7U]);
++  chprintf(chp, "heap %08x..%08x, core memory free %u bytes" NL,
++           (uint32_t)__heap_base__, (uint32_t)__heap_end__,
++           (unsigned)chCoreGetStatusX());
++}
++
++static const ShellCommand commands[] = {
++  {"clocks", cmd_clocks}, {"timing", cmd_timing}, {"imu", cmd_imu},
++  {"baro", cmd_baro}, {"osd", cmd_osd}, {"flash", cmd_flash},
++  {"adc", cmd_adc}, {"rcin", cmd_rcin}, {"gps", cmd_gps}, {"pins", cmd_pins},
++  {"led", cmd_led}, {"beep", cmd_beep}, {"test", cmd_test},
++  {"latency", cmd_latency}, {"sram", cmd_mem}, {"crash", cmd_crash}, {"ramtest", cmd_ramtest},
++  {NULL, NULL}
++};
++
++static const ShellConfig shell_usb = { (BaseSequentialStream *)&SDU1, commands };
++
++/*===========================================================================*/
++/* Threads.                                                                  */
++/*===========================================================================*/
++
++static THD_WORKING_AREA(waBlink, 256);
++static THD_FUNCTION(Blink, arg) {
++  (void)arg;
++
++  chRegSetThreadName("blinker");
++  while (true) {
++    palToggleLine(LINE_LED0);
++    chThdSleepMilliseconds(500);
++  }
++}
++
++static THD_WORKING_AREA(waShellUsb, 4096);
++
++int main(void) {
++
++  crash_collect();
++  halInit();
++  chSysInit();
++
++  /* USB CDC console.*/
++  sduObjectInit(&SDU1);
++  sduStart(&SDU1, &serusbcfg);
++  usbDisconnectBus(serusbcfg.usbp);
++  chThdSleepMilliseconds(1500);
++  usbStart(serusbcfg.usbp, &usbcfg);
++  usbConnectBus(serusbcfg.usbp);
++
++  i2cStart(&I2CD2, &i2ccfg);
++  adcStart(&ADCD1, NULL);
++
++  chThdCreateStatic(waBlink, sizeof(waBlink), NORMALPRIO, Blink, NULL);
++  chThdCreateStatic(waWatch, sizeof(waWatch), HIGHPRIO, Watch, NULL);
++
++  /* Startup chirp so you know the firmware is running.*/
++  palSetLine(LINE_BEEPER);
++  chThdSleepMilliseconds(60);
++  palClearLine(LINE_BEEPER);
++
++  shellInit();
++  while (true) {
++    if (SDU1.config->usbp->state == USB_ACTIVE) {
++      thread_t *tp = chThdCreateStatic(waShellUsb, sizeof(waShellUsb),
++                                       NORMALPRIO + 1, shellWithReport,
++                                       (void *)&shell_usb);
++      chThdWait(tp);
++    }
++    chThdSleepMilliseconds(500);
++  }
++}
+diff --git a/os/hal/boards/JHEMCU_GHF435AIO/board.c b/os/hal/boards/JHEMCU_GHF435AIO/board.c
+new file mode 100644
+index 0000000..4041ccf
+--- /dev/null
++++ b/os/hal/boards/JHEMCU_GHF435AIO/board.c
+@@ -0,0 +1,266 @@
++/*
++    ChibiOS - Copyright (C) 2006..2020 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++/*
++ * This file has been automatically generated using ChibiStudio board
++ * generator plugin. Do not edit manually.
++ */
++
++#include "hal.h"
++#include "stm32_gpio.h"
++
++/*===========================================================================*/
++/* Driver local definitions.                                                 */
++/*===========================================================================*/
++
++/*===========================================================================*/
++/* Driver exported variables.                                                */
++/*===========================================================================*/
++
++/*===========================================================================*/
++/* Driver local variables and types.                                         */
++/*===========================================================================*/
++
++/**
++ * @brief   Type of STM32 GPIO port setup.
++ */
++typedef struct {
++  uint32_t              moder;
++  uint32_t              otyper;
++  uint32_t              ospeedr;
++  uint32_t              pupdr;
++  uint32_t              odr;
++  uint32_t              afrl;
++  uint32_t              afrh;
++} gpio_setup_t;
++
++/**
++ * @brief   Type of STM32 GPIO initialization data.
++ */
++typedef struct {
++#if STM32_HAS_GPIOA || defined(__DOXYGEN__)
++  gpio_setup_t          PAData;
++#endif
++#if STM32_HAS_GPIOB || defined(__DOXYGEN__)
++  gpio_setup_t          PBData;
++#endif
++#if STM32_HAS_GPIOC || defined(__DOXYGEN__)
++  gpio_setup_t          PCData;
++#endif
++#if STM32_HAS_GPIOD || defined(__DOXYGEN__)
++  gpio_setup_t          PDData;
++#endif
++#if STM32_HAS_GPIOE || defined(__DOXYGEN__)
++  gpio_setup_t          PEData;
++#endif
++#if STM32_HAS_GPIOF || defined(__DOXYGEN__)
++  gpio_setup_t          PFData;
++#endif
++#if STM32_HAS_GPIOG || defined(__DOXYGEN__)
++  gpio_setup_t          PGData;
++#endif
++#if STM32_HAS_GPIOH || defined(__DOXYGEN__)
++  gpio_setup_t          PHData;
++#endif
++#if STM32_HAS_GPIOI || defined(__DOXYGEN__)
++  gpio_setup_t          PIData;
++#endif
++#if STM32_HAS_GPIOJ || defined(__DOXYGEN__)
++  gpio_setup_t          PJData;
++#endif
++#if STM32_HAS_GPIOK || defined(__DOXYGEN__)
++  gpio_setup_t          PKData;
++#endif
++} gpio_config_t;
++
++/**
++ * @brief   STM32 GPIO static initialization data.
++ */
++static const gpio_config_t gpio_default_config = {
++#if STM32_HAS_GPIOA
++  {VAL_GPIOA_MODER, VAL_GPIOA_OTYPER, VAL_GPIOA_OSPEEDR, VAL_GPIOA_PUPDR,
++   VAL_GPIOA_ODR,   VAL_GPIOA_AFRL,   VAL_GPIOA_AFRH},
++#endif
++#if STM32_HAS_GPIOB
++  {VAL_GPIOB_MODER, VAL_GPIOB_OTYPER, VAL_GPIOB_OSPEEDR, VAL_GPIOB_PUPDR,
++   VAL_GPIOB_ODR,   VAL_GPIOB_AFRL,   VAL_GPIOB_AFRH},
++#endif
++#if STM32_HAS_GPIOC
++  {VAL_GPIOC_MODER, VAL_GPIOC_OTYPER, VAL_GPIOC_OSPEEDR, VAL_GPIOC_PUPDR,
++   VAL_GPIOC_ODR,   VAL_GPIOC_AFRL,   VAL_GPIOC_AFRH},
++#endif
++#if STM32_HAS_GPIOD
++  {VAL_GPIOD_MODER, VAL_GPIOD_OTYPER, VAL_GPIOD_OSPEEDR, VAL_GPIOD_PUPDR,
++   VAL_GPIOD_ODR,   VAL_GPIOD_AFRL,   VAL_GPIOD_AFRH},
++#endif
++#if STM32_HAS_GPIOE
++  {VAL_GPIOE_MODER, VAL_GPIOE_OTYPER, VAL_GPIOE_OSPEEDR, VAL_GPIOE_PUPDR,
++   VAL_GPIOE_ODR,   VAL_GPIOE_AFRL,   VAL_GPIOE_AFRH},
++#endif
++#if STM32_HAS_GPIOF
++  {VAL_GPIOF_MODER, VAL_GPIOF_OTYPER, VAL_GPIOF_OSPEEDR, VAL_GPIOF_PUPDR,
++   VAL_GPIOF_ODR,   VAL_GPIOF_AFRL,   VAL_GPIOF_AFRH},
++#endif
++#if STM32_HAS_GPIOG
++  {VAL_GPIOG_MODER, VAL_GPIOG_OTYPER, VAL_GPIOG_OSPEEDR, VAL_GPIOG_PUPDR,
++   VAL_GPIOG_ODR,   VAL_GPIOG_AFRL,   VAL_GPIOG_AFRH},
++#endif
++#if STM32_HAS_GPIOH
++  {VAL_GPIOH_MODER, VAL_GPIOH_OTYPER, VAL_GPIOH_OSPEEDR, VAL_GPIOH_PUPDR,
++   VAL_GPIOH_ODR,   VAL_GPIOH_AFRL,   VAL_GPIOH_AFRH},
++#endif
++#if STM32_HAS_GPIOI
++  {VAL_GPIOI_MODER, VAL_GPIOI_OTYPER, VAL_GPIOI_OSPEEDR, VAL_GPIOI_PUPDR,
++   VAL_GPIOI_ODR,   VAL_GPIOI_AFRL,   VAL_GPIOI_AFRH},
++#endif
++#if STM32_HAS_GPIOJ
++  {VAL_GPIOJ_MODER, VAL_GPIOJ_OTYPER, VAL_GPIOJ_OSPEEDR, VAL_GPIOJ_PUPDR,
++   VAL_GPIOJ_ODR,   VAL_GPIOJ_AFRL,   VAL_GPIOJ_AFRH},
++#endif
++#if STM32_HAS_GPIOK
++  {VAL_GPIOK_MODER, VAL_GPIOK_OTYPER, VAL_GPIOK_OSPEEDR, VAL_GPIOK_PUPDR,
++   VAL_GPIOK_ODR,   VAL_GPIOK_AFRL,   VAL_GPIOK_AFRH}
++#endif
++};
++
++/*===========================================================================*/
++/* Driver local functions.                                                   */
++/*===========================================================================*/
++
++static void gpio_init(stm32_gpio_t *gpiop, const gpio_setup_t *config) {
++
++  gpiop->OTYPER  = config->otyper;
++  gpiop->OSPEEDR = config->ospeedr;
++  gpiop->PUPDR   = config->pupdr;
++  gpiop->ODR     = config->odr;
++  gpiop->AFRL    = config->afrl;
++  gpiop->AFRH    = config->afrh;
++  gpiop->MODER   = config->moder;
++}
++
++static void stm32_gpio_init(void) {
++
++  /* Enabling GPIO-related clocks, the mask comes from the
++     registry header file.*/
++  rccResetAHB1(STM32_GPIO_EN_MASK);
++  rccEnableAHB1(STM32_GPIO_EN_MASK, true);
++
++  /* Initializing all the defined GPIO ports.*/
++#if STM32_HAS_GPIOA
++  gpio_init(GPIOA, &gpio_default_config.PAData);
++#endif
++#if STM32_HAS_GPIOB
++  gpio_init(GPIOB, &gpio_default_config.PBData);
++#endif
++#if STM32_HAS_GPIOC
++  gpio_init(GPIOC, &gpio_default_config.PCData);
++#endif
++#if STM32_HAS_GPIOD
++  gpio_init(GPIOD, &gpio_default_config.PDData);
++#endif
++#if STM32_HAS_GPIOE
++  gpio_init(GPIOE, &gpio_default_config.PEData);
++#endif
++#if STM32_HAS_GPIOF
++  gpio_init(GPIOF, &gpio_default_config.PFData);
++#endif
++#if STM32_HAS_GPIOG
++  gpio_init(GPIOG, &gpio_default_config.PGData);
++#endif
++#if STM32_HAS_GPIOH
++  gpio_init(GPIOH, &gpio_default_config.PHData);
++#endif
++#if STM32_HAS_GPIOI
++  gpio_init(GPIOI, &gpio_default_config.PIData);
++#endif
++#if STM32_HAS_GPIOJ
++  gpio_init(GPIOJ, &gpio_default_config.PJData);
++#endif
++#if STM32_HAS_GPIOK
++  gpio_init(GPIOK, &gpio_default_config.PKData);
++#endif
++}
++
++/*===========================================================================*/
++/* Driver interrupt handlers.                                                */
++/*===========================================================================*/
++
++/*===========================================================================*/
++/* Driver exported functions.                                                */
++/*===========================================================================*/
++
++/**
++ * @brief   Early initialization code.
++ * @details GPIO ports and system clocks are initialized before everything
++ *          else.
++ */
++void __early_init(void) {
++
++  stm32_gpio_init();
++  stm32_clock_init();
++}
++
++#if HAL_USE_SDC || defined(__DOXYGEN__)
++/**
++ * @brief   SDC card detection.
++ */
++bool sdc_lld_is_card_inserted(SDCDriver *sdcp) {
++
++  (void)sdcp;
++  /* CHTODO: Fill the implementation.*/
++  return true;
++}
++
++/**
++ * @brief   SDC card write protection detection.
++ */
++bool sdc_lld_is_write_protected(SDCDriver *sdcp) {
++
++  (void)sdcp;
++  /* CHTODO: Fill the implementation.*/
++  return false;
++}
++#endif /* HAL_USE_SDC */
++
++#if HAL_USE_MMC_SPI || defined(__DOXYGEN__)
++/**
++ * @brief   MMC_SPI card detection.
++ */
++bool mmc_lld_is_card_inserted(MMCDriver *mmcp) {
++
++  (void)mmcp;
++  /* CHTODO: Fill the implementation.*/
++  return true;
++}
++
++/**
++ * @brief   MMC_SPI card write protection detection.
++ */
++bool mmc_lld_is_write_protected(MMCDriver *mmcp) {
++
++  (void)mmcp;
++  /* CHTODO: Fill the implementation.*/
++  return false;
++}
++#endif
++
++/**
++ * @brief   Board-specific initialization code.
++ * @note    You can add your board-specific code here.
++ */
++void boardInit(void) {
++
++}
+diff --git a/os/hal/boards/JHEMCU_GHF435AIO/board.h b/os/hal/boards/JHEMCU_GHF435AIO/board.h
+new file mode 100644
+index 0000000..7b9071c
+--- /dev/null
++++ b/os/hal/boards/JHEMCU_GHF435AIO/board.h
+@@ -0,0 +1,228 @@
++/*
++    ChibiOS - Copyright (C) 2006..2018 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++/*
++ * This file was generated by genboard.py (in this directory) for the JHEMCU
++ * GHF435AIO flight controller (Artery AT32F435CGU7, QFN48, 1MB flash).
++ * Edit the pin table in that script and regenerate rather than editing
++ * the register values below by hand.
++ */
++
++#ifndef BOARD_H
++#define BOARD_H
++
++/*===========================================================================*/
++/* Driver constants.                                                         */
++/*===========================================================================*/
++
++/*
++ * Board identifier.
++ */
++#define BOARD_JHEMCU_GHF435AIO
++#define BOARD_NAME                  "JHEMCU GHF435AIO"
++
++/*
++ * Board oscillators-related settings.
++ * NOTE: LSE not fitted.
++ */
++#if !defined(STM32_LSECLK)
++#define STM32_LSECLK                0U
++#endif
++
++#if !defined(STM32_HSECLK)
++#define STM32_HSECLK                8000000U
++#endif
++
++/*
++ * Board voltages.
++ * Required for performance limits calculation.
++ */
++#define STM32_VDD                   330U
++
++/*
++ * MCU type as defined in the Artery header.
++ */
++#define AT32F435xx
++#define AT32F435CGU7
++
++/*
++ * Pin aliases.
++ */
++#define GPIOA_ADC_VBAT               0U
++#define GPIOA_ADC_CURR               1U
++#define GPIOA_MOTOR4                 2U
++#define GPIOA_MOTOR3                 3U
++#define GPIOA_IMU_CS                 4U
++#define GPIOA_SPI1_SCK               5U
++#define GPIOA_SPI1_MISO              6U
++#define GPIOA_SPI1_MOSI              7U
++#define GPIOA_USART2_TX              8U
++#define GPIOA_USART1_TX              9U
++#define GPIOA_USART1_RX              10U
++#define GPIOA_OTG_FS_DM              11U
++#define GPIOA_OTG_FS_DP              12U
++#define GPIOA_SWDIO                  13U
++#define GPIOA_SWCLK                  14U
++#define GPIOA_FLASH_CS               15U
++#define GPIOB_USART2_RX              0U
++#define GPIOB_LED_STRIP              1U
++#define GPIOB_SPI3_SCK               3U
++#define GPIOB_SPI3_MISO              4U
++#define GPIOB_SPI3_MOSI              5U
++#define GPIOB_MOTOR1                 6U
++#define GPIOB_MOTOR2                 7U
++#define GPIOB_UART5_RX               8U
++#define GPIOB_UART5_TX               9U
++#define GPIOB_USART3_TX              10U
++#define GPIOB_USART3_RX              11U
++#define GPIOB_OSD_CS                 12U
++#define GPIOB_SPI2_SCK               13U
++#define GPIOB_SPI2_MISO              14U
++#define GPIOB_SPI2_MOSI              15U
++#define GPIOC_LED0                   13U
++#define GPIOC_IMU_INT                14U
++#define GPIOC_BEEPER                 15U
++#define GPIOH_OSC_IN                 0U
++#define GPIOH_OSC_OUT                1U
++#define GPIOH_I2C2_SCL               2U
++#define GPIOH_I2C2_SDA               3U
++
++#define LINE_ADC_VBAT                   PAL_LINE(GPIOA, 0U)
++#define LINE_ADC_CURR                   PAL_LINE(GPIOA, 1U)
++#define LINE_MOTOR4                     PAL_LINE(GPIOA, 2U)
++#define LINE_MOTOR3                     PAL_LINE(GPIOA, 3U)
++#define LINE_IMU_CS                     PAL_LINE(GPIOA, 4U)
++#define LINE_SPI1_SCK                   PAL_LINE(GPIOA, 5U)
++#define LINE_SPI1_MISO                  PAL_LINE(GPIOA, 6U)
++#define LINE_SPI1_MOSI                  PAL_LINE(GPIOA, 7U)
++#define LINE_USART2_TX                  PAL_LINE(GPIOA, 8U)
++#define LINE_USART1_TX                  PAL_LINE(GPIOA, 9U)
++#define LINE_USART1_RX                  PAL_LINE(GPIOA, 10U)
++#define LINE_OTG_FS_DM                  PAL_LINE(GPIOA, 11U)
++#define LINE_OTG_FS_DP                  PAL_LINE(GPIOA, 12U)
++#define LINE_SWDIO                      PAL_LINE(GPIOA, 13U)
++#define LINE_SWCLK                      PAL_LINE(GPIOA, 14U)
++#define LINE_FLASH_CS                   PAL_LINE(GPIOA, 15U)
++#define LINE_USART2_RX                  PAL_LINE(GPIOB, 0U)
++#define LINE_LED_STRIP                  PAL_LINE(GPIOB, 1U)
++#define LINE_SPI3_SCK                   PAL_LINE(GPIOB, 3U)
++#define LINE_SPI3_MISO                  PAL_LINE(GPIOB, 4U)
++#define LINE_SPI3_MOSI                  PAL_LINE(GPIOB, 5U)
++#define LINE_MOTOR1                     PAL_LINE(GPIOB, 6U)
++#define LINE_MOTOR2                     PAL_LINE(GPIOB, 7U)
++#define LINE_UART5_RX                   PAL_LINE(GPIOB, 8U)
++#define LINE_UART5_TX                   PAL_LINE(GPIOB, 9U)
++#define LINE_USART3_TX                  PAL_LINE(GPIOB, 10U)
++#define LINE_USART3_RX                  PAL_LINE(GPIOB, 11U)
++#define LINE_OSD_CS                     PAL_LINE(GPIOB, 12U)
++#define LINE_SPI2_SCK                   PAL_LINE(GPIOB, 13U)
++#define LINE_SPI2_MISO                  PAL_LINE(GPIOB, 14U)
++#define LINE_SPI2_MOSI                  PAL_LINE(GPIOB, 15U)
++#define LINE_LED0                       PAL_LINE(GPIOC, 13U)
++#define LINE_IMU_INT                    PAL_LINE(GPIOC, 14U)
++#define LINE_BEEPER                     PAL_LINE(GPIOC, 15U)
++#define LINE_OSC_IN                     PAL_LINE(GPIOH, 0U)
++#define LINE_OSC_OUT                    PAL_LINE(GPIOH, 1U)
++#define LINE_I2C2_SCL                   PAL_LINE(GPIOH, 2U)
++#define LINE_I2C2_SDA                   PAL_LINE(GPIOH, 3U)
++
++/*===========================================================================*/
++/* Driver pre-compile time settings.                                         */
++/*===========================================================================*/
++
++/*===========================================================================*/
++/* Derived constants and error checks.                                       */
++/*===========================================================================*/
++
++/*
++ * I/O ports initial setup. Unused pins are analog inputs (lowest power).
++ * ODRVR uses the AT32 encodings: 01 = stronger, 10 = moderate drive.
++ */
++#define VAL_GPIOA_MODER        0x6AAAA95FU
++#define VAL_GPIOA_OTYPER       0x00000000U
++#define VAL_GPIOA_OSPEEDR      0x556A555AU
++#define VAL_GPIOA_PUPDR        0x641501A0U
++#define VAL_GPIOA_ODR          0x00008710U
++#define VAL_GPIOA_AFRL         0x55500000U
++#define VAL_GPIOA_AFRH         0x000AA778U
++
++#define VAL_GPIOB_MODER        0xA9AA5ABAU
++#define VAL_GPIOB_OTYPER       0x00000000U
++#define VAL_GPIOB_OSPEEDR      0x55AA5566U
++#define VAL_GPIOB_PUPDR        0x0155A009U
++#define VAL_GPIOB_ODR          0x00001F01U
++#define VAL_GPIOB_AFRL         0x00666026U
++#define VAL_GPIOB_AFRH         0x55507788U
++
++#define VAL_GPIOC_MODER        0x47FFFFFFU
++#define VAL_GPIOC_OTYPER       0x00000000U
++#define VAL_GPIOC_OSPEEDR      0xAAAAAAAAU
++#define VAL_GPIOC_PUPDR        0x80000000U
++#define VAL_GPIOC_ODR          0x00000000U
++#define VAL_GPIOC_AFRL         0x00000000U
++#define VAL_GPIOC_AFRH         0x00000000U
++
++#define VAL_GPIOD_MODER        0xFFFFFFFFU
++#define VAL_GPIOD_OTYPER       0x00000000U
++#define VAL_GPIOD_OSPEEDR      0xAAAAAAAAU
++#define VAL_GPIOD_PUPDR        0x00000000U
++#define VAL_GPIOD_ODR          0x00000000U
++#define VAL_GPIOD_AFRL         0x00000000U
++#define VAL_GPIOD_AFRH         0x00000000U
++
++#define VAL_GPIOE_MODER        0xFFFFFFFFU
++#define VAL_GPIOE_OTYPER       0x00000000U
++#define VAL_GPIOE_OSPEEDR      0xAAAAAAAAU
++#define VAL_GPIOE_PUPDR        0x00000000U
++#define VAL_GPIOE_ODR          0x00000000U
++#define VAL_GPIOE_AFRL         0x00000000U
++#define VAL_GPIOE_AFRH         0x00000000U
++
++#define VAL_GPIOF_MODER        0xFFFFFFFFU
++#define VAL_GPIOF_OTYPER       0x00000000U
++#define VAL_GPIOF_OSPEEDR      0xAAAAAAAAU
++#define VAL_GPIOF_PUPDR        0x00000000U
++#define VAL_GPIOF_ODR          0x00000000U
++#define VAL_GPIOF_AFRL         0x00000000U
++#define VAL_GPIOF_AFRH         0x00000000U
++
++#define VAL_GPIOG_MODER        0xFFFFFFFFU
++#define VAL_GPIOG_OTYPER       0x00000000U
++#define VAL_GPIOG_OSPEEDR      0xAAAAAAAAU
++#define VAL_GPIOG_PUPDR        0x00000000U
++#define VAL_GPIOG_ODR          0x00000000U
++#define VAL_GPIOG_AFRL         0x00000000U
++#define VAL_GPIOG_AFRH         0x00000000U
++
++#define VAL_GPIOH_MODER        0xFFFFFFA0U
++#define VAL_GPIOH_OTYPER       0x0000000CU
++#define VAL_GPIOH_OSPEEDR      0xAAAAAAAAU
++#define VAL_GPIOH_PUPDR        0x00000050U
++#define VAL_GPIOH_ODR          0x0000000CU
++#define VAL_GPIOH_AFRL         0x00004400U
++#define VAL_GPIOH_AFRH         0x00000000U
++
++#if !defined(_FROM_ASM_)
++#ifdef __cplusplus
++extern "C" {
++#endif
++  void boardInit(void);
++#ifdef __cplusplus
++}
++#endif
++#endif /* _FROM_ASM_ */
++
++#endif /* BOARD_H */
+diff --git a/os/hal/boards/JHEMCU_GHF435AIO/board.mk b/os/hal/boards/JHEMCU_GHF435AIO/board.mk
+new file mode 100644
+index 0000000..948f0fd
+--- /dev/null
++++ b/os/hal/boards/JHEMCU_GHF435AIO/board.mk
+@@ -0,0 +1,9 @@
++# List of all the board related files.
++BOARDSRC = $(CHIBIOS)/os/hal/boards/JHEMCU_GHF435AIO/board.c
++
++# Required include directories
++BOARDINC = $(CHIBIOS)/os/hal/boards/JHEMCU_GHF435AIO
++
++# Shared variables
++ALLCSRC += $(BOARDSRC)
++ALLINC  += $(BOARDINC)
+diff --git a/os/hal/boards/JHEMCU_GHF435AIO/genboard.py b/os/hal/boards/JHEMCU_GHF435AIO/genboard.py
+new file mode 100644
+index 0000000..947e759
+--- /dev/null
++++ b/os/hal/boards/JHEMCU_GHF435AIO/genboard.py
+@@ -0,0 +1,160 @@
++# Generates board.h for the JHEMCU GHF435AIO (AT32F435CGU7, QFN48).
++# Modes: in, out, af, an. Drive: S=strong (ODRVR 01), M=moderate (ODRVR 10).
++PINS = {
++ # Pin map from Betaflight's config for the GHF435AIO (betaflight/config,
++ # configs/JHEF/JHEF435). AT32F435CGU7 (QFN48); unlisted pins are analog
++ # inputs.
++ # name                     mode af  pull    otype drive init
++ 'A0':  ('ADC_VBAT',        'an', 0, 'none', 'pp', 'M', 0),
++ 'A1':  ('ADC_CURR',        'an', 0, 'none', 'pp', 'M', 0),
++ # Motor outputs to the on-board AM32 ESC: held low by this test firmware
++ # (pulses would arm the ESC). TMR2_CH3/CH4 AF1 in ArduPilot.
++ 'A2':  ('MOTOR4',          'out',0, 'down', 'pp', 'S', 0),
++ 'A3':  ('MOTOR3',          'out',0, 'down', 'pp', 'S', 0),
++ 'A4':  ('IMU_CS',          'out',0, 'up',   'pp', 'S', 1),
++ 'A5':  ('SPI1_SCK',        'af', 5, 'none', 'pp', 'S', 0),
++ 'A6':  ('SPI1_MISO',       'af', 5, 'none', 'pp', 'S', 0),
++ 'A7':  ('SPI1_MOSI',       'af', 5, 'none', 'pp', 'S', 0),
++ 'A8':  ('USART2_TX',       'af', 8, 'up',   'pp', 'M', 1),
++ 'A9':  ('USART1_TX',       'af', 7, 'up',   'pp', 'M', 1),   # built-in ELRS
++ 'A10': ('USART1_RX',       'af', 7, 'up',   'pp', 'M', 1),
++ 'A11': ('OTG_FS_DM',       'af',10, 'none', 'pp', 'S', 0),
++ 'A12': ('OTG_FS_DP',       'af',10, 'none', 'pp', 'S', 0),
++ 'A13': ('SWDIO',           'af', 0, 'up',   'pp', 'S', 0),
++ 'A14': ('SWCLK',           'af', 0, 'down', 'pp', 'S', 0),
++ 'A15': ('FLASH_CS',        'out',0, 'up',   'pp', 'S', 1),   # W25Q128 on SPI3
++ 'B0':  ('USART2_RX',       'af', 6, 'up',   'pp', 'M', 1),   # RX2/SBUS pads
++ 'B1':  ('LED_STRIP',       'af', 2, 'down', 'pp', 'S', 0),   # TMR3_CH4
++ 'B3':  ('SPI3_SCK',        'af', 6, 'none', 'pp', 'S', 0),
++ 'B4':  ('SPI3_MISO',       'af', 6, 'none', 'pp', 'S', 0),
++ 'B5':  ('SPI3_MOSI',       'af', 6, 'none', 'pp', 'S', 0),
++ 'B6':  ('MOTOR1',          'out',0, 'down', 'pp', 'S', 0),   # TMR4_CH1
++ 'B7':  ('MOTOR2',          'out',0, 'down', 'pp', 'S', 0),   # TMR4_CH2
++ 'B8':  ('UART5_RX',        'af', 8, 'up',   'pp', 'M', 1),
++ 'B9':  ('UART5_TX',        'af', 8, 'up',   'pp', 'M', 1),
++ 'B10': ('USART3_TX',       'af', 7, 'up',   'pp', 'M', 1),   # GPS pad RX3 (swapped)
++ 'B11': ('USART3_RX',       'af', 7, 'up',   'pp', 'M', 1),   # GPS pad TX3 (swapped)
++ 'B12': ('OSD_CS',          'out',0, 'up',   'pp', 'S', 1),   # AT7456E
++ 'B13': ('SPI2_SCK',        'af', 5, 'none', 'pp', 'S', 0),
++ 'B14': ('SPI2_MISO',       'af', 5, 'none', 'pp', 'S', 0),
++ 'B15': ('SPI2_MOSI',       'af', 5, 'none', 'pp', 'S', 0),
++ 'C13': ('LED0',            'out',0, 'none', 'pp', 'M', 0),   # blue, active high
++ 'C14': ('IMU_INT',         'in', 0, 'none', 'pp', 'M', 0),
++ 'C15': ('BEEPER',          'out',0, 'down', 'pp', 'M', 0),   # active high
++ 'H0':  ('OSC_IN',          'in', 0, 'none', 'pp', 'M', 0),
++ 'H1':  ('OSC_OUT',         'in', 0, 'none', 'pp', 'M', 0),
++ 'H2':  ('I2C2_SCL',        'af', 4, 'up',   'od', 'M', 1),   # baro/compass
++ 'H3':  ('I2C2_SDA',        'af', 4, 'up',   'od', 'M', 1),
++}
++PORTS='ABCDEFGH'
++MODE={'in':0,'out':1,'af':2,'an':3}; PULL={'none':0,'up':1,'down':2}; DRV={'S':1,'M':2}
++out=[]
++w=out.append
++w('''/*
++    ChibiOS - Copyright (C) 2006..2018 Giovanni Di Sirio
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++        http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++*/
++
++/*
++ * This file was generated by genboard.py (in this directory) for the JHEMCU
++ * GHF435AIO flight controller (Artery AT32F435CGU7, QFN48, 1MB flash).
++ * Edit the pin table in that script and regenerate rather than editing
++ * the register values below by hand.
++ */
++
++#ifndef BOARD_H
++#define BOARD_H
++
++/*===========================================================================*/
++/* Driver constants.                                                         */
++/*===========================================================================*/
++
++/*
++ * Board identifier.
++ */
++#define BOARD_JHEMCU_GHF435AIO
++#define BOARD_NAME                  "JHEMCU GHF435AIO"
++
++/*
++ * Board oscillators-related settings.
++ * NOTE: LSE not fitted.
++ */
++#if !defined(STM32_LSECLK)
++#define STM32_LSECLK                0U
++#endif
++
++#if !defined(STM32_HSECLK)
++#define STM32_HSECLK                8000000U
++#endif
++
++/*
++ * Board voltages.
++ * Required for performance limits calculation.
++ */
++#define STM32_VDD                   330U
++
++/*
++ * MCU type as defined in the Artery header.
++ */
++#define AT32F435xx
++#define AT32F435CGU7
++
++/*
++ * Pin aliases.
++ */''')
++for k,(n,*_) in sorted(PINS.items(), key=lambda x:(x[0][0],int(x[0][1:]))):
++    w('#define GPIO%s_%-22s %dU'%(k[0],n,int(k[1:])))
++w('')
++for k,(n,*_) in sorted(PINS.items(), key=lambda x:(x[0][0],int(x[0][1:]))):
++    w('#define LINE_%-26s PAL_LINE(GPIO%s, %dU)'%(n,k[0],int(k[1:])))
++w('''
++/*===========================================================================*/
++/* Driver pre-compile time settings.                                         */
++/*===========================================================================*/
++
++/*===========================================================================*/
++/* Derived constants and error checks.                                       */
++/*===========================================================================*/
++
++/*
++ * I/O ports initial setup. Unused pins are analog inputs (lowest power).
++ * ODRVR uses the AT32 encodings: 01 = stronger, 10 = moderate drive.
++ */''')
++for P in PORTS:
++    moder=otyper=odrvr=pull=odr=afrl=afrh=0
++    for i in range(16):
++        k='%s%d'%(P,i)
++        if k in PINS:
++            n,m,af,pu,ot,dr,init=PINS[k]
++        else:
++            n,m,af,pu,ot,dr,init=None,'an',0,'none','pp','M',0
++        moder|=MODE[m]<<(2*i); otyper|=(ot=='od')<<i; odrvr|=DRV[dr]<<(2*i)
++        pull|=PULL[pu]<<(2*i); odr|=init<<i
++        if i<8: afrl|=af<<(4*i)
++        else: afrh|=af<<(4*(i-8))
++    for reg,v in (('MODER',moder),('OTYPER',otyper),('OSPEEDR',odrvr),('PUPDR',pull),('ODR',odr),('AFRL',afrl),('AFRH',afrh)):
++        w('#define VAL_GPIO%s_%-12s 0x%08XU'%(P,reg,v))
++    w('')
++w('''#if !defined(_FROM_ASM_)
++#ifdef __cplusplus
++extern "C" {
++#endif
++  void boardInit(void);
++#ifdef __cplusplus
++}
++#endif
++#endif /* _FROM_ASM_ */
++
++#endif /* BOARD_H */''')
++open('board.h','w').write('\n'.join(out)+'\n')
+-- 
+2.43.0
+

@@ -1,0 +1,248 @@
+From 68d730798a6760a2aa67407f5f075a6a8b5c6ef9 Mon Sep 17 00:00:00 2001
+From: c <c@x>
+Date: Sat, 5 Dec 2026 12:41:16 -0600
+Subject: [PATCH 13/14] AP_HAL_ChibiOS: add JHEMCU-GHF435AIO
+
+AT32F435CGU7 AIO with a 20A AM32 4-in-1 ESC and built-in ELRS receiver.
+Pin map from Betaflight's config for the board (configs/JHEF/JHEF435).
+---
+ .../hwdef/JHEMCU-GHF435AIO/defaults.parm      |  11 ++
+ .../hwdef/JHEMCU-GHF435AIO/hwdef-bl.dat       |  37 ++++
+ .../hwdef/JHEMCU-GHF435AIO/hwdef.dat          | 163 ++++++++++++++++++
+ 3 files changed, 211 insertions(+)
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/defaults.parm
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef-bl.dat
+ create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef.dat
+
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/defaults.parm b/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/defaults.parm
+new file mode 100644
+index 00000000..71ba65d9
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/defaults.parm
+@@ -0,0 +1,11 @@
++# JHEMCU GHF435AIO defaults
++FRAME_CLASS 1
++FRAME_TYPE 12
++# GPS pads are wired with TX and RX swapped
++SERIAL3_OPTIONS 8
++# on-board AM32 ESC
++MOT_PWM_TYPE 6
++SERVO_DSHOT_ESC 1
++SERVO_BLH_AUTO 1
++# LED pad as NeoPixel output
++SERVO5_FUNCTION 120
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef-bl.dat b/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef-bl.dat
+new file mode 100644
+index 00000000..89a68b53
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef-bl.dat
+@@ -0,0 +1,37 @@
++# hw definition file for processing by chibios_hwdef.py
++# JHEMCU GHF435AIO bootloader (Artery AT32F435CGU7)
++
++MCU AT32F4xx AT32F435xx
++
++APJ_BOARD_ID AP_HW_JHEMCU_GHF435AIO
++
++OSCILLATOR_HZ 8000000
++
++FLASH_SIZE_KB 1024
++
++# bootloader starts at zero offset and loads firmware after the
++# bootloader page and the two 16KB storage pages
++FLASH_RESERVE_START_KB 0
++FLASH_BOOTLOADER_LOAD_KB 48
++
++# ChibiOS system timer
++STM32_ST_USE_TIMER 5
++define CH_CFG_ST_RESOLUTION 32
++
++# USB
++PA11 OTG_FS_DM OTG1
++PA12 OTG_FS_DP OTG1
++
++PA13 JTMS-SWDIO SWD
++PA14 JTCK-SWCLK SWD
++
++SERIAL_ORDER OTG1
++
++# blue LED, active high
++PC13 LED_BOOTLOADER OUTPUT LOW
++define HAL_LED_ON 1
++
++# hold SPI chip selects high
++PA4  IMU1_CS   CS
++PB12 OSD1_CS   CS
++PA15 FLASH1_CS CS
+diff --git a/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef.dat
+new file mode 100644
+index 00000000..cdb74afa
+--- /dev/null
++++ b/libraries/AP_HAL_ChibiOS/hwdef/JHEMCU-GHF435AIO/hwdef.dat
+@@ -0,0 +1,163 @@
++# hw definition file for processing by chibios_hwdef.py
++# for the JHEMCU GHF435AIO (Artery AT32F435CGU7, QFN48): 2-4S AIO with a
++# 20A AM32 4-in-1 ESC and a built-in 2.4GHz ELRS receiver.
++#
++# Pinout from Betaflight's config for this board (betaflight/config,
++# configs/JHEF/JHEF435, the target JHEMCU ships for the GHF435AIO);
++# pads from JHEMCU's wiring diagram.
++
++# MCU class and specific type (same chip as BlueBerryF435Wing)
++MCU AT32F4xx AT32F435xx
++
++# board ID. See Tools/AP_Bootloader/board_types.txt
++APJ_BOARD_ID AP_HW_JHEMCU_GHF435AIO
++
++# crystal frequency
++OSCILLATOR_HZ 8000000
++
++FLASH_SIZE_KB 1024
++
++# 16KB logical flash pages: bootloader in page 0, storage in pages 1-2
++FLASH_RESERVE_START_KB 48
++STORAGE_FLASH_PAGE 1
++define HAL_STORAGE_SIZE 15360
++
++# TIM2/TIM3/TIM4 drive outputs, TIM5 (32 bit) is the system timer
++STM32_ST_USE_TIMER 5
++define CH_CFG_ST_RESOLUTION 32
++
++USB_STRING_MANUFACTURER "JHEMCU"
++
++# USB
++PA11 OTG_FS_DM OTG1
++PA12 OTG_FS_DP OTG1
++
++PA13 JTMS-SWDIO SWD
++PA14 JTCK-SWCLK SWD
++
++# SPI1 for IMU
++PA5 SPI1_SCK SPI1
++PA6 SPI1_MISO SPI1
++PA7 SPI1_MOSI SPI1
++PA4 IMU1_CS CS
++# IMU interrupt line (not used by ArduPilot, kept as an input)
++PC14 IMU1_DRDY INPUT
++
++# SPI2 for OSD
++PB13 SPI2_SCK SPI2
++PB14 SPI2_MISO SPI2
++PB15 SPI2_MOSI SPI2
++PB12 OSD1_CS CS
++
++# SPI3 for blackbox flash
++PB3 SPI3_SCK SPI3
++PB4 SPI3_MISO SPI3
++PB5 SPI3_MOSI SPI3
++PA15 FLASH1_CS CS
++
++# I2C2 for baro and the compass in an external GPS
++I2C_ORDER I2C2
++PH2 I2C2_SCL I2C2
++PH3 I2C2_SDA I2C2
++
++# order of UARTs (and USB)
++SERIAL_ORDER OTG1 USART1 USART2 USART3 UART5
++
++# USART1 - built-in ELRS receiver
++PA10 USART1_RX USART1
++PA9  USART1_TX USART1
++
++# USART2 - RX2/TX2/SBUS pads (external receiver, or SBUS from an O3 unit)
++PB0 USART2_RX USART2
++PA8 USART2_TX USART2
++
++# USART3 - GPS. The board routes this port with TX and RX swapped: the
++# pad marked TX3 is PB11 and RX3 is PB10. SERIAL3_OPTIONS 8 (swap,
++# default in defaults.parm) makes the pads work as labelled.
++PB11 USART3_RX USART3
++PB10 USART3_TX USART3
++
++# UART5 - TX5/RX5 pads (HD VTX DisplayPort or VTX control)
++PB8 UART5_RX UART5
++PB9 UART5_TX UART5
++
++define DEFAULT_SERIAL1_PROTOCOL SerialProtocol_RCIN
++define DEFAULT_SERIAL2_PROTOCOL SerialProtocol_None
++define DEFAULT_SERIAL3_PROTOCOL SerialProtocol_GPS
++define DEFAULT_SERIAL4_PROTOCOL SerialProtocol_None
++
++# ADC: Betaflight defaults vbat_scale 110, ibata_scale 400 (40mV/A)
++PA0 BATT_VOLTAGE_SENS ADC1 SCALE(1)
++PA1 BATT_CURRENT_SENS ADC1 SCALE(1)
++define HAL_BATT_MONITOR_DEFAULT 4
++define HAL_BATT_VOLT_PIN 0
++define HAL_BATT_CURR_PIN 1
++define HAL_BATT_VOLT_SCALE 11.0
++define HAL_BATT_CURR_SCALE 25.0
++
++# blue status LED, active high (Betaflight LED0_INVERTED, as on BlueBerry)
++PC13 LED0 OUTPUT LOW GPIO(90)
++define AP_NOTIFY_GPIO_LED_1_ENABLED 1
++define AP_NOTIFY_GPIO_LED_1_PIN 90
++define HAL_GPIO_LED_ON 1
++
++# buzzer pads, active high (Betaflight BEEPER_INVERTED, as on BlueBerry)
++PC15 BUZZER OUTPUT LOW GPIO(80)
++define HAL_BUZZER_PIN 80
++define HAL_BUZZER_ON 1
++define HAL_BUZZER_OFF 0
++
++# motors to the on-board AM32 ESC, numbered as in Betaflight
++# (use FRAME_TYPE 12, BetaFlightX, so motor numbers match)
++PB6 TIM4_CH1 TIM4 PWM(1) GPIO(50)
++PB7 TIM4_CH2 TIM4 PWM(2) GPIO(51)
++PA3 TIM2_CH4 TIM2 PWM(3) GPIO(52)
++PA2 TIM2_CH3 TIM2 PWM(4) GPIO(53)
++# LED pad, for WS2812 LEDs
++PB1 TIM3_CH4 TIM3 PWM(5) GPIO(54)
++
++DMA_PRIORITY SPI1*
++DMA_NOSHARE SPI1*
++
++# IMU: ICM-42688-P on SPI1, CS PA4.
++# Betaflight mounts it with GYRO_1_ALIGN CW180 and align_board_yaw -45
++# (a combined clockwise rotation of 135 degrees). Converted with the
++# mapping measured on the BlueBerry board (INAV CW0_DEG_FLIP needed
++# ROTATION_YAW_180): ROLL_180 composed with the Betaflight alignment.
++# Must be confirmed with tilt tests on this board.
++SPIDEV icm42688 SPI1 DEVID1 IMU1_CS MODE3  2*MHZ 16*MHZ
++IMU Invensensev3 SPI:icm42688 ROTATION_ROLL_180_YAW_135
++define HAL_DEFAULT_INS_FAST_SAMPLE 1
++
++# barometer on I2C2: Betaflight's target uses a DPS310; probe the
++# SPL06 too, it answers with the same id
++BARO DPS310 I2C:0:0x76
++BARO SPL06  I2C:0:0x76
++BARO DPS310 I2C:0:0x77
++BARO SPL06  I2C:0:0x77
++define AP_BARO_BACKEND_DEFAULT_ENABLED 0
++define AP_BARO_DPS280_ENABLED 1
++define AP_BARO_SPL06_ENABLED 1
++
++# no built-in compass, probe the I2C bus for an external one
++define AP_COMPASS_PROBING_ENABLED 1
++define HAL_I2C_INTERNAL_MASK 0
++define HAL_COMPASS_AUTO_ROT_DEFAULT 2
++
++# OSD: AT7456E
++SPIDEV osd SPI2 DEVID4 OSD1_CS MODE0 10*MHZ 10*MHZ
++define OSD_ENABLED 1
++define HAL_OSD_TYPE_DEFAULT 1
++ROMFS_WILDCARD libraries/AP_OSD/fonts/font0.bin
++
++# blackbox flash: Winbond W25Q128JV, 16MB NOR (generic JEDEC driver)
++SPIDEV dataflash SPI3 DEVID1 FLASH1_CS MODE3 32*MHZ 32*MHZ
++define HAL_LOGGING_DATAFLASH_ENABLED 1
++
++define HAL_FRAME_TYPE_DEFAULT 12
++
++define HAL_PARACHUTE_ENABLED 0
++define HAL_RUNCAM_ENABLED 0
++
++# standard feature set for 1MB flash OSD flight controllers
++include ../include/minimize_fpv_osd.inc
+-- 
+2.43.0
+
