@@ -1,7 +1,7 @@
-From 080750d8292e857ec30218e5f09ee32ca81c25f7 Mon Sep 17 00:00:00 2001
+From 0aba96fee1389feed759944f79ce9ba8d1f1faf9 Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 21:04:39 -0600
-Subject: [PATCH 08/13] RT-AT32F435-BLUEBERRY: receiver diagnostics
+Subject: [PATCH 08/15] RT-AT32F435-BLUEBERRY: receiver diagnostics
 
 rcin announces itself before listening, reports UART line errors and the
 first bytes received; new pins command counts edges on every free pin to

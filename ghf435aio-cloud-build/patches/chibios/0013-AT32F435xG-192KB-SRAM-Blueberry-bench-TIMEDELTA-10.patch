@@ -1,7 +1,7 @@
-From 514c06954e1c12e12ae7478be941d1bb24bf11d0 Mon Sep 17 00:00:00 2001
+From b3308a10babb690defe59ce962cfee599fafddd9 Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 21:51:42 -0600
-Subject: [PATCH 13/13] AT32F435xG: 192KB SRAM; Blueberry bench TIMEDELTA 10
+Subject: [PATCH 13/15] AT32F435xG: 192KB SRAM; Blueberry bench TIMEDELTA 10
 
 The SRAM size depends on EOPB0; the Blueberry's part reads 0 above
 192KB, which made OSLIB test 9.1 fault on an object placed at the top

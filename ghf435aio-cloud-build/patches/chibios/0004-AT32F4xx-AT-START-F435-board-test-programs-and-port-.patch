@@ -1,7 +1,7 @@
-From e5a2a063ee32c27e0f1fba7dc3bfd603fe80cb46 Mon Sep 17 00:00:00 2001
+From 1998061fda52e573b7bbb15d39ec7f7103cbd9ba Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Wed, 14 Oct 2026 16:49:00 -0500
-Subject: [PATCH 04/13] AT32F4xx: AT-START-F435 board, test programs and port
+Subject: [PATCH 04/15] AT32F4xx: AT-START-F435 board, test programs and port
  notes
 
 AT-START-F435 board and ADC/USB testhal programs from rusEFI, with the

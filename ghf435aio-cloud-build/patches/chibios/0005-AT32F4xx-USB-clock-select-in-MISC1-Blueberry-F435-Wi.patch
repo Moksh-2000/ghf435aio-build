@@ -1,7 +1,7 @@
-From 9f7881ca6e3a5890f907820d016a75a9a0a60827 Mon Sep 17 00:00:00 2001
+From 37c52ad4eabff547dfa417a7a4aa13c06ab195bc Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Tue, 3 Nov 2026 20:57:29 -0600
-Subject: [PATCH 05/13] AT32F4xx: USB clock select in MISC1, Blueberry F435
+Subject: [PATCH 05/15] AT32F4xx: USB clock select in MISC1, Blueberry F435
  Wing board and bench test
 
 - The USB 48MHz source select is CRM_MISC1.HICK_TO_USB (bit 13); it was

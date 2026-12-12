@@ -1,7 +1,7 @@
-From 9a1b4771550ced27b474beeca6197e25be811bb9 Mon Sep 17 00:00:00 2001
+From 8477cc5d142ea1e77b487875dd6d01add27aca3e Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Wed, 14 Oct 2026 16:49:00 -0500
-Subject: [PATCH 01/13] STM32 LLD: support Artery AT32F435/437 in shared
+Subject: [PATCH 01/15] STM32 LLD: support Artery AT32F435/437 in shared
  drivers
 
 Changes needed by the AT32F4xx platform. All are no-ops on STM32: F4, G4,

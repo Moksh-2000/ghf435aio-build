@@ -1,7 +1,7 @@
-From 959ec0dbb805b04578ad9efa910d7dbd258520a3 Mon Sep 17 00:00:00 2001
+From 757ebe18cceacda430a1b6329e9fcd6dd2e948ac Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 21:20:47 -0600
-Subject: [PATCH 10/13] AT32 Blueberry bench: run RT/OSLIB tests on the shell
+Subject: [PATCH 10/15] AT32 Blueberry bench: run RT/OSLIB tests on the shell
  stack
 
 The shell's built-in test command runs the suites in a 512 byte heap

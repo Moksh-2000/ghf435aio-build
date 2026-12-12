@@ -1,0 +1,32 @@
+From 1e68996f0d2860728f955fbef9feadb9141204af Mon Sep 17 00:00:00 2001
+From: c <c@x>
+Date: Sat, 12 Dec 2026 00:21:46 -0600
+Subject: [PATCH 15/15] AT32F4xx: enable flash continuous read
+
+FLASH_CONTR FCONTR_EN speeds up reads from the non-zero-wait flash area
+(about 34% in Artery's AN0092 test).
+---
+ os/hal/ports/AT32/AT32F4xx/hal_lld.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/os/hal/ports/AT32/AT32F4xx/hal_lld.c b/os/hal/ports/AT32/AT32F4xx/hal_lld.c
+index e1721b2..4f2df6e 100644
+--- a/os/hal/ports/AT32/AT32F4xx/hal_lld.c
++++ b/os/hal/ports/AT32/AT32F4xx/hal_lld.c
+@@ -179,6 +179,13 @@ void stm32_clock_init(void) {
+   FLASH1->DIVR = (FLASH1->DIVR & ~FLASH_DIVR_FDIV_Msk) | STM32_FLASH_FDIV;
+   (void)FLASH1->DIVR;                       /* Read back before switching.  */
+ 
++#if !defined(AT32_FLASH_CONTINUOUS_READ) || AT32_FLASH_CONTINUOUS_READ
++  /* Flash continuous read (FLASH_CONTR FCONTR_EN, bit 31): faster reads
++     from the non-zero-wait area, about 34% in Artery's AN0092 test, for a
++     few mA more supply current.*/
++  FLASH1->CONTR |= (1U << 31);
++#endif
++
+ #if STM32_HSE_ENABLED
+   /* HSE activation.*/
+ #if defined(STM32_HSE_BYPASS)
+-- 
+2.43.0
+

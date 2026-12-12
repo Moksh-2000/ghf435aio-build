@@ -1,7 +1,7 @@
-From 54767ab491a2de8f7bb5f67b866b60783d325257 Mon Sep 17 00:00:00 2001
+From 5c491aa09af2df830cd37f1afc0ae268802ace48 Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 21:30:31 -0600
-Subject: [PATCH 11/13] AT32 Blueberry bench: crash, fault and stall reports
+Subject: [PATCH 11/15] AT32 Blueberry bench: crash, fault and stall reports
 
 A halt or CPU fault stops the board before buffered USB output is sent,
 so the reason is now kept in uninitialised RAM, the board resets, and

@@ -1,7 +1,7 @@
-From ba736d8bd0ed1564d0d59c5dade5ab0a3f5cadfa Mon Sep 17 00:00:00 2001
+From 9ed41d279da79d47d760ac7bb9b65a412c005c29 Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Wed, 14 Oct 2026 16:49:00 -0500
-Subject: [PATCH 03/13] AT32F435CG: generic flight controller board and
+Subject: [PATCH 03/15] AT32F435CG: generic flight controller board and
  bring-up demo
 
 QFN48 board generated from a pin table (genboard.py): USART1/2, SPI1 gyro,

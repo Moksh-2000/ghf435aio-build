@@ -1,7 +1,7 @@
-From 3f86fe37054c8513d604a442cbb4fc6e5d1745ad Mon Sep 17 00:00:00 2001
+From 76306412b7917f0b73c11deae8a417aaeb83fd0f Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Wed, 14 Oct 2026 16:49:00 -0500
-Subject: [PATCH 02/13] AT32F4xx: add Artery AT32F435/437 platform
+Subject: [PATCH 02/15] AT32F4xx: add Artery AT32F435/437 platform
 
 Platform, device header, startup and linker scripts, imported from rusEFI's
 AT32 port (rusefi/ChibiOS d8e73edb6, 48ec43913) and corrected after a

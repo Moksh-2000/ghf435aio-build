@@ -1,7 +1,7 @@
-From c895b8fa8caf72ea9033be51bdc389a411cadc30 Mon Sep 17 00:00:00 2001
+From 1fb9e1a9e5bcb496342c236b5c1a8276643b11e2 Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 19:04:56 -0600
-Subject: [PATCH 07/13] BLUEBERRY_F435_WING: the board uses an AT32F435CGU7
+Subject: [PATCH 07/15] BLUEBERRY_F435_WING: the board uses an AT32F435CGU7
 
 The Blueberry F435 Wing is built on the QFN48 AT32F435CGU7, not the
 LQFP64 RGT7 named by the INAV target. All pins the board uses exist on

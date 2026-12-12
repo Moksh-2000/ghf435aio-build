@@ -1,7 +1,7 @@
-From 87bed6ca067145b2fa6f7dc00ed9c47e31d21efc Mon Sep 17 00:00:00 2001
+From f7647bdea0ab89357b9d495d1c7c530b0bfe6053 Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 21:43:08 -0600
-Subject: [PATCH 12/13] AT32 Blueberry bench: ramtest command
+Subject: [PATCH 12/15] AT32 Blueberry bench: ramtest command
 
 OSLIB test 9.1 faulted on an object the factory had just written at the
 top of RAM (core memory allocates from the top), which read back as the

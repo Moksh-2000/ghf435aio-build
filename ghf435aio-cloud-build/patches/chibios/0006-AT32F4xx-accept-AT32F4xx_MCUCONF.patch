@@ -1,7 +1,7 @@
-From 7fcd74507d56de957690a4eaee334c3103aa7968 Mon Sep 17 00:00:00 2001
+From d7f7916e7b1f3d9750f77c382dd83bd3eb8aee67 Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Tue, 3 Nov 2026 21:23:01 -0600
-Subject: [PATCH 06/13] AT32F4xx: accept AT32F4xx_MCUCONF
+Subject: [PATCH 06/15] AT32F4xx: accept AT32F4xx_MCUCONF
 
 ArduPilot's generated config defines AT32F4xx_MCUCONF for AT32 boards.
 
