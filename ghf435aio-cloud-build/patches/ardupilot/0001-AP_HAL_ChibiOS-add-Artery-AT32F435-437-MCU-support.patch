@@ -1,7 +1,7 @@
-From 2da083f71649d07f6010b70f153fefcd7ce9ddb6 Mon Sep 17 00:00:00 2001
+From 4bc368616b9d8c7d2bea5d0b076ae83b24b72be5 Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Tue, 3 Nov 2026 21:22:52 -0600
-Subject: [PATCH 01/10] AP_HAL_ChibiOS: add Artery AT32F435/437 MCU support
+Subject: [PATCH 01/15] AP_HAL_ChibiOS: add Artery AT32F435/437 MCU support
 
 Requires the AT32F4xx port in modules/ChibiOS.
 
@@ -35,7 +35,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
  create mode 100644 libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
 
 diff --git a/libraries/AP_HAL_ChibiOS/I2CDevice.cpp b/libraries/AP_HAL_ChibiOS/I2CDevice.cpp
-index f668a17..bcf98a3 100644
+index f668a171..bcf98a3e 100644
 --- a/libraries/AP_HAL_ChibiOS/I2CDevice.cpp
 +++ b/libraries/AP_HAL_ChibiOS/I2CDevice.cpp
 @@ -91,6 +91,20 @@ I2CBus I2CDeviceManager::businfo[ARRAY_SIZE(I2CD)];
@@ -98,7 +98,7 @@ index f668a17..bcf98a3 100644
          bus.i2ccfg.cr1 |= I2C_CR1_SMBHEN;
      } else {
 diff --git a/libraries/AP_HAL_ChibiOS/UARTDriver.cpp b/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
-index 8bdbcea..2de3cb5 100644
+index 8bdbcea8..2de3cb55 100644
 --- a/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
 +++ b/libraries/AP_HAL_ChibiOS/UARTDriver.cpp
 @@ -607,6 +607,19 @@ void UARTDriver::rx_irq_cb(void* self)
@@ -132,7 +132,7 @@ index 8bdbcea..2de3cb5 100644
          bool enabled = (rxdma->stream->CR & STM32_DMA_CR_EN);
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/at32_flash.inc b/libraries/AP_HAL_ChibiOS/hwdef/common/at32_flash.inc
 new file mode 100644
-index 0000000..c5b1ac2
+index 00000000..c5b1ac2a
 --- /dev/null
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/common/at32_flash.inc
 @@ -0,0 +1,323 @@
@@ -461,7 +461,7 @@ index 0000000..c5b1ac2
 +#endif
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/at32f4_mcuconf.h b/libraries/AP_HAL_ChibiOS/hwdef/common/at32f4_mcuconf.h
 new file mode 100644
-index 0000000..498b84e
+index 00000000..498b84ee
 --- /dev/null
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/common/at32f4_mcuconf.h
 @@ -0,0 +1,474 @@
@@ -940,7 +940,7 @@ index 0000000..498b84e
 +#endif
 +#endif
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c b/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c
-index 3fa4f73..46d57b7 100644
+index 3fa4f73e..46d57b72 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/common/flash.c
 @@ -81,6 +81,11 @@
@@ -964,7 +964,7 @@ index 3fa4f73..46d57b7 100644
  #endif // HAL_NO_FLASH_SUPPORT
  
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h b/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h
-index cd03247..f32fe63 100644
+index cd032473..f32fe63b 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/common/mcuconf.h
 @@ -51,6 +51,8 @@
@@ -978,7 +978,7 @@ index cd03247..f32fe63 100644
  #elif defined(STM32H730xx) || defined(STM32H723xx)
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
 new file mode 100644
-index 0000000..27da2b0
+index 00000000..27da2b09
 --- /dev/null
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
 @@ -0,0 +1,320 @@
@@ -1303,7 +1303,7 @@ index 0000000..27da2b0
 +	"PC5"	:	15,
 +}
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py
-index 93041f2..d917a45 100644
+index 93041f29..d917a45a 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/chibios_hwdef.py
 @@ -817,6 +817,10 @@ class ChibiOSHWDef(hwdef.HWDef):
@@ -1318,7 +1318,7 @@ index 93041f2..d917a45 100644
              if self.get_config('FLASH_SIZE_KB', type=int) == 512:
                  return [16, 16, 16, 16, 64, 128, 128, 128]
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py
-index 1e3cac5..94d8179 100755
+index 1e3cac5f..94d8179e 100755
 --- a/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/dma_resolver.py
 @@ -335,7 +335,15 @@ def write_dma_header(f, peripheral_list, mcu_type, dma_exclude=[],

@@ -1,7 +1,7 @@
 From 6c4dccb3b8403fa257e4f84098357e09a3486ae6 Mon Sep 17 00:00:00 2001
 From: c <c@x>
 Date: Sat, 5 Dec 2026 12:41:16 -0600
-Subject: [PATCH 14/14] bootloaders: add JHEMCU-GHF435AIO bootloader
+Subject: [PATCH 14/15] bootloaders: add JHEMCU-GHF435AIO bootloader
 
 ---
  Tools/bootloaders/JHEMCU-GHF435AIO_bl.bin | Bin 0 -> 14096 bytes

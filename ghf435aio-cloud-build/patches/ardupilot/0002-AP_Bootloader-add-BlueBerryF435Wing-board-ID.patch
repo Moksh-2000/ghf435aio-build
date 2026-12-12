@@ -1,7 +1,7 @@
-From 137c1c0a699f7b9f643011572b913fa21f9402ac Mon Sep 17 00:00:00 2001
+From 06d3c04ebe957749b2abaeb62518a1668cf3198d Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Tue, 3 Nov 2026 21:22:52 -0600
-Subject: [PATCH 02/10] AP_Bootloader: add BlueBerryF435Wing board ID
+Subject: [PATCH 02/15] AP_Bootloader: add BlueBerryF435Wing board ID
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
@@ -10,7 +10,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
  1 file changed, 1 insertion(+)
 
 diff --git a/Tools/AP_Bootloader/board_types.txt b/Tools/AP_Bootloader/board_types.txt
-index 632296f..1ff54c0 100644
+index 632296fe..1ff54c0d 100644
 --- a/Tools/AP_Bootloader/board_types.txt
 +++ b/Tools/AP_Bootloader/board_types.txt
 @@ -499,6 +499,7 @@ AP_HW_INDIH743                       2513

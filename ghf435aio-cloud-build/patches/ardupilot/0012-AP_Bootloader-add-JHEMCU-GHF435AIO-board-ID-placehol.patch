@@ -1,7 +1,7 @@
 From 03fe60651823f49831d2160aa3fae94f26b7befd Mon Sep 17 00:00:00 2001
 From: c <c@x>
 Date: Sat, 5 Dec 2026 12:41:16 -0600
-Subject: [PATCH 12/14] AP_Bootloader: add JHEMCU-GHF435AIO board ID
+Subject: [PATCH 12/15] AP_Bootloader: add JHEMCU-GHF435AIO board ID
  (placeholder 2852)
 
 ---

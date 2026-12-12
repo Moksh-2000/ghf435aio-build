@@ -1,7 +1,7 @@
-From 7658af0a4ae6a5f8408f2e3931fac55ea36c504d Mon Sep 17 00:00:00 2001
+From ba066ba8b5e364626a552919b8b847c7912f07ed Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 21:51:42 -0600
-Subject: [PATCH 06/10] AP_HAL_ChibiOS: AT32F435 uses 192KB of SRAM
+Subject: [PATCH 06/15] AP_HAL_ChibiOS: AT32F435 uses 192KB of SRAM
 
 The SRAM size is set by the EOPB0 option byte and the BlueBerry F435
 Wing's AT32F435CGU7 has 192KB: RAM reads 0 from 0x20030000. With the
@@ -16,7 +16,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
  2 files changed, 6 insertions(+), 4 deletions(-)
 
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
-index 79151c2..1a8475c 100644
+index 79151c2e..1a8475c7 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
 @@ -5,7 +5,7 @@ BlueBerry, built around the Artery AT32F435CGU7.
@@ -29,7 +29,7 @@ index 79151c2..1a8475c 100644
  - DPS310 or SPL06 barometer (I2C)
  - AT7456E/MAX7456 analog OSD
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
-index b5786b1..56233d9 100644
+index b5786b12..56233d91 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
 @@ -25,10 +25,12 @@ build = {

@@ -1,7 +1,7 @@
-From f714abcc3d8103ec26f74d6508b25262f85c6b06 Mon Sep 17 00:00:00 2001
+From c72d9efdbd5a7ae65860b75e20d482d8c2958974 Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Tue, 3 Nov 2026 21:22:52 -0600
-Subject: [PATCH 04/10] bootloaders: add BlueBerryF435Wing bootloader
+Subject: [PATCH 04/15] bootloaders: add BlueBerryF435Wing bootloader
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i

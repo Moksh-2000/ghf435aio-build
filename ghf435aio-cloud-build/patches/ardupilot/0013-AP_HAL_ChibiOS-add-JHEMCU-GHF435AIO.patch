@@ -1,7 +1,7 @@
 From 68d730798a6760a2aa67407f5f075a6a8b5c6ef9 Mon Sep 17 00:00:00 2001
 From: c <c@x>
 Date: Sat, 5 Dec 2026 12:41:16 -0600
-Subject: [PATCH 13/14] AP_HAL_ChibiOS: add JHEMCU-GHF435AIO
+Subject: [PATCH 13/15] AP_HAL_ChibiOS: add JHEMCU-GHF435AIO
 
 AT32F435CGU7 AIO with a 20A AM32 4-in-1 ESC and built-in ELRS receiver.
 Pin map from Betaflight's config for the board (configs/JHEF/JHEF435).

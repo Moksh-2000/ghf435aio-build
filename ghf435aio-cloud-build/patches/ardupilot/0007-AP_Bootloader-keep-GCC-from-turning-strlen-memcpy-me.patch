@@ -1,7 +1,7 @@
-From c41ecf5509fade54b2dcd88d89d01633a989e4c7 Mon Sep 17 00:00:00 2001
+From 1f4994a59ea75790740e606ff79d3ac03424939a Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 23:41:36 -0600
-Subject: [PATCH 07/10] AP_Bootloader: keep GCC from turning
+Subject: [PATCH 07/15] AP_Bootloader: keep GCC from turning
  strlen/memcpy/memset into self-calls
 
 GCC 13 recognises the loops in the bootloader's small libc replacements
@@ -18,7 +18,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
  2 files changed, 7 insertions(+), 3 deletions(-)
 
 diff --git a/Tools/AP_Bootloader/support.cpp b/Tools/AP_Bootloader/support.cpp
-index c112a51..24f7c16 100644
+index c112a517..24f7c160 100644
 --- a/Tools/AP_Bootloader/support.cpp
 +++ b/Tools/AP_Bootloader/support.cpp
 @@ -391,8 +391,12 @@ void led_pulses(uint8_t npulses)

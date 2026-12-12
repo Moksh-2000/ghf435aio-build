@@ -1,7 +1,7 @@
-From d67608439194683e770bd59f1dcb0a61980cabe7 Mon Sep 17 00:00:00 2001
+From e04e774d5aec1b6c7c8e70c9ca0ca90799fe8d65 Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Sat, 14 Nov 2026 00:14:09 -0600
-Subject: [PATCH 08/10] AP_FlashStorage: AT32F4 uses the F1 storage format;
+Subject: [PATCH 08/15] AP_FlashStorage: AT32F4 uses the F1 storage format;
  BlueBerryF435Wing IMU rotation
 
 AT32F4 builds as STM32F4, which selected the F4 format: it updates
@@ -20,7 +20,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
  2 files changed, 7 insertions(+), 5 deletions(-)
 
 diff --git a/libraries/AP_FlashStorage/AP_FlashStorage.h b/libraries/AP_FlashStorage/AP_FlashStorage.h
-index a8fcbc2..6fdd8b3 100644
+index a8fcbc2d..6fdd8b3d 100644
 --- a/libraries/AP_FlashStorage/AP_FlashStorage.h
 +++ b/libraries/AP_FlashStorage/AP_FlashStorage.h
 @@ -48,10 +48,12 @@
@@ -39,7 +39,7 @@ index a8fcbc2..6fdd8b3 100644
  #define AP_FLASHSTORAGE_TYPE AP_FLASHSTORAGE_TYPE_F1
  #elif defined(STM32H7)
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
-index c9d5b56..0227594 100644
+index c9d5b569..02275944 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 @@ -106,10 +106,10 @@ DMA_PRIORITY SPI1*

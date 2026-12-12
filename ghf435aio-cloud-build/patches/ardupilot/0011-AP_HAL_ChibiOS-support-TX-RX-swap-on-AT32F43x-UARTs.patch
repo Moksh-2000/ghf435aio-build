@@ -1,7 +1,7 @@
 From c6151f8542198b6949eac13dc11edc283e52656c Mon Sep 17 00:00:00 2001
 From: c <c@x>
 Date: Sat, 5 Dec 2026 12:41:16 -0600
-Subject: [PATCH 11/14] AP_HAL_ChibiOS: support TX/RX swap on AT32F43x UARTs
+Subject: [PATCH 11/15] AP_HAL_ChibiOS: support TX/RX swap on AT32F43x UARTs
 
 SERIALn_OPTIONS bit 3 sets TRPSWAP (USART_CTRL2 bit 15).
 ---

@@ -1,7 +1,7 @@
-From 5ceafcbab4b67b88574c7755e3f01b51afde7394 Mon Sep 17 00:00:00 2001
+From cc0d9869d564792f940e51607f90a8c8ca53e4ae Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Fri, 13 Nov 2026 19:04:57 -0600
-Subject: [PATCH 05/10] AP_HAL_ChibiOS: BlueBerryF435Wing: AT32F435CGU7 and
+Subject: [PATCH 05/15] AP_HAL_ChibiOS: BlueBerryF435Wing: AT32F435CGU7 and
  fitted sensors
 
 Set from a bench test on the board: ICM-42688-P IMU (WHO_AM_I 0x47),
@@ -18,7 +18,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
  4 files changed, 15 insertions(+), 19 deletions(-)
 
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
-index e179d81..79151c2 100644
+index e179d81e..79151c2e 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
 @@ -1,15 +1,15 @@
@@ -43,7 +43,7 @@ index e179d81..79151c2 100644
  - 9 PWM outputs plus one WS2812 LED output
  - Battery voltage and current sensing
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
-index 1ac2aec..29169ad 100644
+index 1ac2aec1..29169ad2 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
 @@ -1,5 +1,5 @@
@@ -54,7 +54,7 @@ index 1ac2aec..29169ad 100644
  MCU AT32F4xx AT32F435xx
  
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
-index 2f401fb..c9d5b56 100644
+index 2f401fbd..c9d5b569 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 @@ -1,5 +1,5 @@
@@ -106,7 +106,7 @@ index 2f401fb..c9d5b56 100644
  define HAL_PARACHUTE_ENABLED 0
  define HAL_RUNCAM_ENABLED 0
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
-index 27da2b0..b5786b1 100644
+index 27da2b09..b5786b12 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/scripts/AT32F435xx.py
 @@ -41,7 +41,7 @@ mcu = {

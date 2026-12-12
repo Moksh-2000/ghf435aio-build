@@ -1,7 +1,7 @@
-From 45b6acedaf2a4f9aa83b9a06af186a3c40b2e4af Mon Sep 17 00:00:00 2001
+From 1352690a7e967815ea81a0d539043cdcd7fbd457 Mon Sep 17 00:00:00 2001
 From: AT32 port <nightsbird.mobile@gmail.com>
 Date: Tue, 3 Nov 2026 21:22:52 -0600
-Subject: [PATCH 03/10] AP_HAL_ChibiOS: add BlueBerryF435Wing
+Subject: [PATCH 03/15] AP_HAL_ChibiOS: add BlueBerryF435Wing
 
 AT32F435RGT7 fixed wing flight controller, pinout from the INAV
 BLUEBERRYF435WING target.
@@ -19,7 +19,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
 
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
 new file mode 100644
-index 0000000..e179d81
+index 00000000..e179d81e
 --- /dev/null
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/README.md
 @@ -0,0 +1,87 @@
@@ -112,7 +112,7 @@ index 0000000..e179d81
 +bootloader uses page 0 and parameters pages 1 and 2, as on STM32F4 boards.
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
 new file mode 100644
-index 0000000..1ac2aec
+index 00000000..1ac2aec1
 --- /dev/null
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef-bl.dat
 @@ -0,0 +1,38 @@
@@ -156,7 +156,7 @@ index 0000000..1ac2aec
 +PB5  FLASH1_CS CS
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 new file mode 100644
-index 0000000..2f401fb
+index 00000000..2f401fbd
 --- /dev/null
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 @@ -0,0 +1,147 @@

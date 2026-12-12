@@ -1,7 +1,7 @@
-From 3a0362cb0bcdf608bd83efc81ee59f9f3d7642d3 Mon Sep 17 00:00:00 2001
+From c1ff951635c0872f1c7316e97cc73e03ae55c14c Mon Sep 17 00:00:00 2001
 From: nightsbird <nightsbird.mobile@gmail.com>
 Date: Mon, 30 Nov 2026 00:02:18 -0600
-Subject: [PATCH 10/10] hwdef: BlueBerryF435Wing IMU rotation YAW_180
+Subject: [PATCH 10/15] hwdef: BlueBerryF435Wing IMU rotation YAW_180
 
 With YAW_270 the board read -1g on Y nose down, +1g on X right side
 down and -1g on X left side down: a further 90 degrees of yaw. YAW_180
@@ -14,7 +14,7 @@ Claude-Session: https://claude.ai/code/session_01E7n19rZRut7i1syzrKUD4i
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
-index bb6642b..06a7cad 100644
+index bb6642bd..06a7cadd 100644
 --- a/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 +++ b/libraries/AP_HAL_ChibiOS/hwdef/BlueBerryF435Wing/hwdef.dat
 @@ -107,9 +107,9 @@ DMA_NOSHARE SPI1*
